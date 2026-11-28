@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -14,7 +13,7 @@ import (
 
 // cmdEdge 启动采集端：扫描本机 5 种 harness，把增量推给 hub。
 func cmdEdge(args []string) error {
-	fs := flag.NewFlagSet("edge", flag.ExitOnError)
+	fs := newFlags("edge")
 	hub := fs.String("hub", "ws://127.0.0.1:18080", "hub 的 WS 地址")
 	token := fs.String("token", "", "bearer token，缺省读 WEAVE_TOKEN")
 	machine := fs.String("machine", "", "机器名，缺省用 hostname")

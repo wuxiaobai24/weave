@@ -1,45 +1,139 @@
 # weave
 
-多机 + 多 harness 的 agent 会话索引。M1 只做索引层：把本机 5 种 harness 的 JSONL 会话旁路入库，
-提供全文检索，每条命中都能回跳到原始文件的行号。源文件只读，不修改。
+把本机（和多机）上多个 agent harness 的历史会话收进一个可检索的库，每条命中都能回跳到原始 JSONL 的行号；
+再给你和 agent 一份共享的 wiki 与评审线，让结论、批注和提醒都跟着内容走。
 
-## 用法
+## 30 秒开始
 
-```
+```bash
 go build -o weave ./cmd/weave
-
-./weave index [--force] [--harness pi,omp] [--machine m]
-./weave stats
-./weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]
-./weave show <id>:<seq> [--radius 3]
-./weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]
-./weave edge  --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]
-
-./weave wiki read <path> [--section <h2>] [--json]
-./weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent] [--force]
-./weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]
-./weave wiki links <path> [--json]
-./weave wiki ls [--prefix topics/] [--json]
-./weave wiki rebuild
+./weave index          # 扫本机 claude / codex / omp / pi / hermes 的会话，增量入库
+./weave serve          # 打开 http://127.0.0.1:18080
 ```
 
-`serve` 与 `edge` 组成采集链路：hub 收 `POST /v1/ingest` 的文件块落到 `<data>/raw/<machine>/<harness>/`
-并立即解析入库，`WS /v1/edge` 只做注册与心跳；edge 每 2s 扫一遍本机会话文件，按 `<home>/.weave/edge-state.json`
-里记的 `(inode, size, offset)` 上传增量。验收脚本见 `scripts/t03-accept.sh`。
+`weave serve` 没给 `--token` 时会生成一个并打印到 stderr。数据目录优先级：`--data` > `$WEAVE_DATA` > `$HOME/.weave`。
 
-库文件默认 `/home/wxb24/.weave/weave.db`（WAL），可用 `WEAVE_DB` 覆盖；机器标识默认取主机名，
-可用 `WEAVE_MACHINE` 覆盖。wiki 目录由 `WEAVE_DATA` 或 `--data` 定到 `<data>/wiki`，缺省 `$HOME/.weave/wiki`。
+## 多机
 
-## 数据模型
+hub 收，edge 推，两端都只有一个二进制。
 
-`store.go` 的 `DDL` 定义索引层三张表：`sessions` 存会话（对外整数 `id`，内部键 `sid=machine:harness:native_id`），
-`events` 存事件（`PRIMARY KEY(sid, seq)`，`line` 是原始 JSONL 行号），`events_fts` 是
-`content='events'` 的外部内容 FTS5 表，`tokenize='trigram'`。
+```bash
+# hub（有公网入口的那台）
+echo "WEAVE_TOKEN=$(openssl rand -hex 16)" > ~/.weave/token
+install -d ~/.weave
+./weave serve --addr 0.0.0.0:8080
+
+# edge（其余每台）
+echo "WEAVE_TOKEN=<hub 的同一个 token>" > ~/.weave/token
+./weave edge --hub wss://hub.example.com --token "$(cut -d= -f2 ~/.weave/token)"
+```
+
+edge 每 2s 扫一遍本机会话文件，按 `~/.weave/edge-state.json` 里记的 `(inode, size, offset)` 上传增量；
+hub 把文件块落到 `~/.weave/raw/<machine>/<harness>/` 并立刻解析入库。
+
+### 装成 systemd 服务
+
+`deploy/weave-hub.service` 与 `deploy/weave-edge.service` 是两份模板：
+
+```bash
+install -d ~/.local/bin ~/.weave
+cp weave ~/.local/bin/
+echo "WEAVE_TOKEN=$(openssl rand -hex 16)" > ~/.weave/token && chmod 600 ~/.weave/token
+cp deploy/weave-hub.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now weave-hub.service
+systemctl --user status weave-hub.service
+```
+
+edge 那份把 `ExecStart` 里的 `--hub` 改成你的 hub 地址，再 `enable --now weave-edge.service`。
+两份 unit 都用 `EnvironmentFile=%h/.weave/token` 读 token，所以这个文件必须先存在；
+`systemd-analyze verify deploy/weave-hub.service` 在装了二进制之前只报「Command … is not executable」，语法本身是过的。
+
+## 给 agent
+
+```bash
+./weave skill install --all          # 装到已存在的 ~/.claude/skills、~/.pi/agent/skills、~/.codex/skills、~/.omp/agent/skills
+./weave skill install --all --dry-run   # 只打印会写到哪里
+./weave skill install --dir ~/.pi/agent/skills/weave
+```
+
+SKILL.md 用 `//go:embed` 打进二进制，装的时候不需要仓库。
+目标目录的父目录不存在就跳过并打印 `skipped`，不会凭空创建；内容与已有文件相同则不动，不同则覆盖前报出 `-N +M 行`。
+
+## 命令速查
+
+```
+weave index [--force] [--harness h[,...]] [--machine m[,...]]      扫描本机与归档目录的会话文件，增量解析入库
+weave stats                                                        各 harness 的会话数、事件数、字符数与时间跨度
+weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]
+                                                                   全文检索，命中带 <id>:<seq> 与原始文件行号
+weave show <id>:<seq> [--radius 3]                                 按 <id>:<seq> 展开一条命中的上下文
+weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]
+                                                                   起 HTTP API 与 Web UI，兼收 edge 上传
+weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]
+                                                                   把本机会话增量推给 hub
+
+weave wiki read <path> [--section <h2>] [--json]                   读一个页面，可只取某个二级标题下的小节
+weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent]
+                                                                   整页写入，带 --sources 与 --base-hash 冲突检测
+weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]
+                                                                   按字面替换局部内容
+weave wiki links <path>                                            列出页面的出链、反链与断链
+weave wiki ls [--prefix topics/] [--json]                          列出全部页面
+weave wiki rebuild                                                 从 wiki 目录重建索引表
+
+weave review open --repo /abs/path --range HEAD~1..HEAD | HEAD..WORKTREE [--json]
+                                                                   对某个 diff 范围开一条评审线
+weave review show <id> [--json] [--out]                            看一条评审的 diff 与全部批注
+weave review ls [--status draft|submitted|addressed] [--json]      按状态列出评审
+weave review comment add <id> --path p --line n --side new --disposition blocking --body "…"
+                                                                   在 diff 的某一行挂一条批注
+weave review submit <id> --verdict request_changes --summary "…"   提交结论：approve|request_changes|comment
+weave review reply <id> --comment cid --status resolved --note "已改"
+                                                                   回复某条批注并标记 resolved
+weave review done <id>                                             收尾一条评审
+
+weave send "<body>" [--action] [--page <path>] [--session <id>] [--json] [--data dir]
+                                                                   从 agent 侧给人发一条消息，--action 表示需要人拍板
+weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] 列出收到的消息
+weave msg read <id>                                                把某条消息标记为已读
+
+weave skill install [--all] [--dir <path>] [--dry-run]             把内置的 SKILL.md 装到各 harness 的技能目录
+```
+
+每个子命令的选项用 `weave <子命令> --help` 查，分组的用 `weave wiki --help`。
+
+## 目录结构
+
+```
+~/.weave/
+  weave.db      SQLite（WAL）：sessions / events / events_fts / pages / wiki_links / reviews / comments / messages
+  raw/          edge 上传的原始 JSONL，raw/<machine>/<harness>/<sha1(path)[:12]>-<basename>，字节序列恒等于源文件
+  wiki/         一份 git 仓库，页面正文的唯一真相；pages / wiki_links 是它的派生缓存
+  token         systemd unit 读的 WEAVE_TOKEN，自己建
+  edge-state.json  edge 端的 (inode, size, offset) 位点，只在 edge 机器上有
+```
+
+评审的 diff 不落成文件，存在库里的 `diffs` 表（`patch` + `files_json`），批注在 `comments` 表。
+
+`weave.db` 里 `sessions.id` 是对外整数，内部键是 `sid=machine:harness:native_id`；
+`events` 的 `PRIMARY KEY(sid, seq)`，`line` 是原始 JSONL 行号，`show` 与 wiki 的 sources 都靠它回跳。
+
+## 边界
+
+- 不做远程执行：weave 只看会话文件，不会在别的机器上跑命令。
+- 不派活：`weave send` 是给人看的通知，`--action` 只是标记「需要人拍板」，没有任务分配与状态机。
+- 不做 hook：不挂进任何 harness 的事件流，索引靠定时 `weave index`（edge 每 2s 自扫）。
+- 源文件只读：索引过程不改任何 harness 的会话文件，重解析是整份覆盖自己库里的行。
+- 不引外部资源：Web UI 的 CSS 内联、无 CDN、无外链字体、无 JS 库。
+
+## 数据模型与检索路径
+
+`store.go` 的 `DDL` 定义 `sessions` / `events` / `events_fts` 三张表，
+`events_fts` 是 `content='events'` 的外部内容 FTS5 表，`tokenize='trigram'`。
 
 增量规则：`src_path + src_mtime + src_size` 未变就跳过；变了就整体重写该会话的事件与 FTS 行，
 `sessions.id` 只更新不重建，对外 id 稳定。
-
-## 检索的两条路径
 
 `trigram` tokenizer 要求查询至少 3 个字符（按 rune 计），短于 3 个字符切不出 token。
 因此 `weave search` 对 >=3 字符的查询走 `events_fts MATCH`，对 1–2 个字符的查询退化为
@@ -63,12 +157,9 @@ go build -o weave ./cmd/weave
 omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按参考实现压平成一条 `kind=message`
 事件（`toolResult` 角色经 `roleMap` 归一成 `tool/tool_result`）。
 
-## wiki
+## wiki 语义
 
-`<data>/wiki` 是一份 git 仓库，页面正文的唯一真相；`pages` / `wiki_links` / `pages_fts` 三张表是派生缓存，
-`weave wiki rebuild` 能从目录完整重建（`wiki.go` 的 `Wiki.Rebuild`）。
-
-写入语义：
+写入：
 
 - `hash = sha256(正文)`；给了 `--base-hash` 且与磁盘不符时返回冲突，stderr 打印 `current_hash` 与 `changed_by`。
 - 落盘后 `git add <path> && git commit`，author 是 `weave:human`（CLI）或 `weave:agent`（`--agent`）。
@@ -114,6 +205,8 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 | `GET /search` | 搜索结果页，`q` 必填，服务端把命中词包成 `<mark>` |
 | `GET /wiki` | 页面树（按目录分组）+ 最近修改 |
 | `GET /wiki/{path}` | 渲染正文（goldmark + GFM），右侧反链、出链与 sources 列表 |
+| `GET /reviews` | 评审列表与批注线程 |
+| `GET /inbox` | agent 发来的消息，按 note / action 分组 |
 | `GET /login` | token 表单，提交后写 `weave_token` cookie |
 
 页面鉴权依次接受 `Authorization: Bearer <token>`、`weave_token` cookie，都无效则 302 到
@@ -134,3 +227,6 @@ wiki 正文里的 `[[target|alias]]` 渲染成 `<a href="/wiki/target">alias</a>
 - 每次上传成功后 hub 整份重解析该会话并原地覆盖入库，`events` 与 FTS 行不会因重复上传而增殖。
 - edge 在任一段上传成功后才推进 `offset`，进程随时被杀只会重传，不会漏传。
 - 心跳间隔 20s，超过 40s 没收到 `pong` 只标记离线，不主动断开，由 edge 自己按 1s→60s 退避重连。
+
+验收脚本：`scripts/t03-accept.sh`（采集链路）、`scripts/t05-accept.sh`（Web）、
+`scripts/t06-accept.sh`（wiki）、`scripts/t08-accept.sh`（消息）。

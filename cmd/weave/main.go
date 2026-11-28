@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -13,7 +14,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		usage()
+		usage(os.Stderr)
 		os.Exit(2)
 	}
 	cmd, args := os.Args[1], os.Args[2:]
@@ -39,11 +40,20 @@ func main() {
 		err = cmdSend(args)
 	case "msg":
 		err = cmdMsg(args)
+	case "skill":
+		err = cmdSkill(args)
 	case "-h", "--help", "help":
-		usage()
+		if len(args) > 0 {
+			if subcommandHelp("", args) {
+				return
+			}
+			usage(os.Stderr)
+			os.Exit(2)
+		}
+		usage(os.Stdout)
 		return
 	default:
-		usage()
+		usage(os.Stderr)
 		os.Exit(2)
 	}
 	if err != nil {
@@ -52,40 +62,20 @@ func main() {
 	}
 }
 
-func usage() {
-	fmt.Fprint(os.Stderr, `weave — 多机多 harness 的 agent 会话索引
-
-用法:
-  weave index [--force] [--harness h[,...]] [--machine m[,...]]
-  weave stats
-  weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]
-  weave show <id>:<seq> [--radius 3]
-  weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]
-  weave edge  --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]
-  weave wiki read <path> [--section <h2>] [--json]
-  weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent]
-  weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]
-  weave wiki links <path>
-  weave wiki ls [--prefix topics/] [--json]
-  weave wiki rebuild
-  weave review open --repo /abs/path --range HEAD~1..HEAD | HEAD..WORKTREE [--json]
-  weave review show <id> [--json] [--out]
-  weave review ls [--status draft|submitted|addressed] [--json]
-  weave review comment add <id> --path p --line n --side new --disposition blocking --body "…"
-  weave review submit <id> --verdict request_changes --summary "…"
-  weave review reply <id> --comment cid --status resolved --note "已改"
-  weave review done <id>
-  weave send "<body>" [--action] [--page <path>] [--session <id>] [--json] [--data dir]
-  weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] [--data dir]
-  weave msg read <id> [--data dir]
-
-数据目录优先级: --data > $WEAVE_DATA > $HOME/.weave
-库文件: `+weave.DbPath("")+`
-`)
+// usage 打印全部子命令。正常查帮助写 stdout，用法错误写 stderr。
+func usage(w io.Writer) {
+	fmt.Fprint(w, "weave — 多机多 harness 的 agent 会话索引\n\n每个子命令下面一句话说明它做什么。\n\n")
+	for i, g := range []string{"", "wiki", "评审", "消息", "skill"} {
+		if i > 0 {
+			fmt.Fprint(w, "\n")
+		}
+		printGroupUsages(w, g)
+	}
+	printDataNote(w)
 }
 
 func cmdIndex(args []string) error {
-	fs := flag.NewFlagSet("index", flag.ExitOnError)
+	fs := newFlags("index")
 	force := fs.Bool("force", false, "忽略 mtime/size，强制重解析全部文件")
 	harn := fs.String("harness", "", "只索引指定 harness，逗号分隔")
 	mach := fs.String("machine", "", "只索引指定 machine，逗号分隔")
@@ -123,7 +113,7 @@ func cmdIndex(args []string) error {
 }
 
 func cmdStats(args []string) error {
-	fs := flag.NewFlagSet("stats", flag.ExitOnError)
+	fs := newFlags("stats")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
@@ -149,7 +139,7 @@ func cmdStats(args []string) error {
 }
 
 func cmdSearch(args []string) error {
-	fs := flag.NewFlagSet("search", flag.ExitOnError)
+	fs := newFlags("search")
 	limit := fs.Int("limit", 20, "最多返回条数")
 	machine := fs.String("machine", "", "限定 machine")
 	harness := fs.String("harness", "", "限定 harness")
@@ -197,7 +187,7 @@ func cmdSearch(args []string) error {
 }
 
 func cmdShow(args []string) error {
-	fs := flag.NewFlagSet("show", flag.ExitOnError)
+	fs := newFlags("show")
 	radius := fs.Int("radius", 3, "前后各展开多少条")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	if err := fs.Parse(permute(fs, args)); err != nil {

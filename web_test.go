@@ -55,7 +55,7 @@ func TestWebTimelineRendersToday(t *testing.T) {
 	if ct := hdr.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Fatalf("Content-Type = %q", ct)
 	}
-	for _, want := range []string{`class="sess`, "/s/" + strconv.FormatInt(id, 10), `href="/?date=2026-01-01"`, `href="/?date=all"`} {
+	for _, want := range []string{`class="sess`, "tl-item", "/s/" + strconv.FormatInt(id, 10), `href="/?date=2026-01-01"`, `href="/?date=all"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("GET / 缺 %q", want)
 		}

@@ -293,7 +293,7 @@ const timelineTmpl = `{{define "body"}}
 {{end}}</div>
 {{range .Groups}}<section class="grp">
   <h3>{{.Label}}</h3>
-{{range .Items}}  <div class="sess row">
+{{range .Items}}  <div class="sess row tl-item">
     <div class="t">{{.T}}</div>
     <div class="title"><a href="/s/{{.ID}}">{{.Title}}</a>
       <div class="sub"><span class="tag">{{.Machine}}</span><span class="tag p">{{.Harness}}</span></div></div>

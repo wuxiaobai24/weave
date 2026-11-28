@@ -1,0 +1,13 @@
+[Unit]
+Description=weave edge
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/weave edge --hub wss://hub.example.com
+EnvironmentFile=%h/.weave/token
+Environment=WEAVE_DATA=%h/.weave
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

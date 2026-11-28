@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +13,9 @@ import (
 
 // cmdWiki 是 `weave wiki <read|write|patch|links|ls|rebuild>` 的入口。
 func cmdWiki(args []string) error {
+	if subcommandHelp("wiki", args) {
+		return nil
+	}
 	if len(args) == 0 {
 		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild> ...")
 	}
@@ -51,7 +53,7 @@ func openWiki(data, dbPath string) (*weave.Wiki, func(), error) {
 func dataFlag(v string) string { return weave.DataDir(v) }
 
 func wikiRead(args []string) error {
-	fs := flag.NewFlagSet("wiki read", flag.ExitOnError)
+	fs := newFlags("wiki read")
 	section := fs.String("section", "", "只输出某个标题下的小节")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
@@ -103,7 +105,7 @@ func wikiRead(args []string) error {
 }
 
 func wikiWrite(args []string) error {
-	fs := flag.NewFlagSet("wiki write", flag.ExitOnError)
+	fs := newFlags("wiki write")
 	file := fs.String("file", "", "正文来源，- 表示 stdin")
 	baseHash := fs.String("base-hash", "", "乐观锁基准 hash，不符则 409")
 	sources := fs.String("sources", "", "逗号分隔的 sid:seq 或 sid:from-to")
@@ -146,7 +148,7 @@ func wikiWrite(args []string) error {
 }
 
 func wikiPatch(args []string) error {
-	fs := flag.NewFlagSet("wiki patch", flag.ExitOnError)
+	fs := newFlags("wiki patch")
 	replace := fs.String("replace", "", "要替换的旧文本")
 	with := fs.String("with", "", "替换成的文本，可为空")
 	baseHash := fs.String("base-hash", "", "乐观锁基准 hash")
@@ -179,7 +181,7 @@ func wikiPatch(args []string) error {
 }
 
 func wikiLinks(args []string) error {
-	fs := flag.NewFlagSet("wiki links", flag.ExitOnError)
+	fs := newFlags("wiki links")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
@@ -232,7 +234,7 @@ func wikiLinks(args []string) error {
 }
 
 func wikiLs(args []string) error {
-	fs := flag.NewFlagSet("wiki ls", flag.ExitOnError)
+	fs := newFlags("wiki ls")
 	prefix := fs.String("prefix", "", "只看某个目录前缀")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录")
@@ -273,7 +275,7 @@ func wikiLs(args []string) error {
 }
 
 func wikiRebuild(args []string) error {
-	fs := flag.NewFlagSet("wiki rebuild", flag.ExitOnError)
+	fs := newFlags("wiki rebuild")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
 	if err := fs.Parse(args); err != nil {

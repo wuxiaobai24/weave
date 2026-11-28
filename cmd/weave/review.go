@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +13,9 @@ import (
 
 // cmdReview 是 `weave review <open|show|ls|comment|submit|reply|done>` 的入口。
 func cmdReview(args []string) error {
+	if subcommandHelp("review", args) {
+		return nil
+	}
 	if len(args) == 0 {
 		return fmt.Errorf("用法: weave review <open|show|ls|comment|submit|reply|done> ...")
 	}
@@ -55,7 +57,7 @@ func openReview(data, dbPath string) (*weave.ReviewStore, func(), error) {
 }
 
 func reviewOpen(args []string) error {
-	fs := flag.NewFlagSet("review open", flag.ExitOnError)
+	fs := newFlags("review open")
 	repo := fs.String("repo", "", "本地仓库绝对路径")
 	rng := fs.String("range", "", "A..B；B 为 WORKTREE 时采集未提交改动")
 	pr := fs.String("pr", "", "PR 链接（本票不做）")
@@ -101,7 +103,7 @@ func reviewOpen(args []string) error {
 }
 
 func reviewShow(args []string) error {
-	fs := flag.NewFlagSet("review show", flag.ExitOnError)
+	fs := newFlags("review show")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	out := fs.Bool("out", false, "导出 patch+批注到 <data>/cache/reviews/<id>.md")
 	data := fs.String("data", "", "数据目录")
@@ -137,7 +139,7 @@ func reviewShow(args []string) error {
 }
 
 func reviewLs(args []string) error {
-	fs := flag.NewFlagSet("review ls", flag.ExitOnError)
+	fs := newFlags("review ls")
 	status := fs.String("status", "", "只看 draft|submitted|addressed")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录")
@@ -176,7 +178,7 @@ func reviewComment(args []string) error {
 	if len(args) == 0 || args[0] != "add" {
 		return fmt.Errorf(`用法: weave review comment add <review-id> --path <p> --line <n> --side new --disposition blocking --body "…"`)
 	}
-	fs := flag.NewFlagSet("review comment add", flag.ExitOnError)
+	fs := newFlags("review comment add")
 	path := fs.String("path", "", "文件路径")
 	line := fs.Int("line", 0, "行号（old 侧按旧文件，new 侧按新文件）")
 	side := fs.String("side", "new", "old | new")
@@ -210,7 +212,7 @@ func reviewComment(args []string) error {
 }
 
 func reviewSubmit(args []string) error {
-	fs := flag.NewFlagSet("review submit", flag.ExitOnError)
+	fs := newFlags("review submit")
 	verdict := fs.String("verdict", "", "approve | request_changes | comment")
 	summary := fs.String("summary", "", "总体意见")
 	asJSON := fs.Bool("json", false, "输出 JSON")
@@ -240,7 +242,7 @@ func reviewSubmit(args []string) error {
 }
 
 func reviewReply(args []string) error {
-	fs := flag.NewFlagSet("review reply", flag.ExitOnError)
+	fs := newFlags("review reply")
 	comment := fs.String("comment", "", "要结清的批注 id")
 	status := fs.String("status", weave.CommentResolved, "resolved | wontfix")
 	note := fs.String("note", "", "结清说明")
@@ -271,7 +273,7 @@ func reviewReply(args []string) error {
 }
 
 func reviewDone(args []string) error {
-	fs := flag.NewFlagSet("review done", flag.ExitOnError)
+	fs := newFlags("review done")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")

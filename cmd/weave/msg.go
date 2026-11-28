@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"os"
 	"strconv"
@@ -29,7 +28,7 @@ func openMessages(data, dbPath string) (*weave.MessageStore, string, func(), err
 
 // cmdSend 是 `weave send "<body>"`：agent 往人的收件箱投一条消息。
 func cmdSend(args []string) error {
-	fs := flag.NewFlagSet("send", flag.ExitOnError)
+	fs := newFlags("send")
 	action := fs.Bool("action", false, "标记为需要人动手（进「需要你」组）")
 	page := fs.String("page", "", "关联 wiki 页面路径")
 	session := fs.Int64("session", 0, "关联会话 id")
@@ -73,6 +72,9 @@ func cmdSend(args []string) error {
 
 // cmdMsg 是 `weave msg <ls|read>` 的入口。
 func cmdMsg(args []string) error {
+	if subcommandHelp("msg", args) {
+		return nil
+	}
 	if len(args) == 0 {
 		return fmt.Errorf("用法: weave msg <ls|read> ...")
 	}
@@ -87,7 +89,7 @@ func cmdMsg(args []string) error {
 }
 
 func msgLs(args []string) error {
-	fs := flag.NewFlagSet("msg ls", flag.ExitOnError)
+	fs := newFlags("msg ls")
 	kind := fs.String("kind", "", "只看 note 或 action")
 	unread := fs.Bool("unread", false, "只看未读")
 	limit := fs.Int("limit", 50, "最多返回条数")
@@ -131,7 +133,7 @@ func msgLs(args []string) error {
 }
 
 func msgRead(args []string) error {
-	fs := flag.NewFlagSet("msg read", flag.ExitOnError)
+	fs := newFlags("msg read")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
 	if err := fs.Parse(permute(fs, args)); err != nil {

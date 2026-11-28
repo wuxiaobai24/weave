@@ -1,0 +1,146 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/wxb24/weave"
+)
+
+// cmdUsage 是一个子命令的用法行与一句话说明，既给顶层 usage 用，也给 `--help` 用。
+type cmdUsage struct{ group, name, use, desc string }
+
+var cmdUsages = []cmdUsage{
+	{name: "index", use: "weave index [--force] [--harness h[,...]] [--machine m[,...]]", desc: "扫描本机与归档目录的会话文件，增量解析入库"},
+	{name: "stats", use: "weave stats", desc: "各 harness 的会话数、事件数、字符数与时间跨度"},
+	{name: "search", use: `weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]`, desc: "全文检索，命中带 <id>:<seq> 与原始文件行号"},
+	{name: "show", use: "weave show <id>:<seq> [--radius 3]", desc: "按 <id>:<seq> 展开一条命中的上下文"},
+	{name: "serve", use: "weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]", desc: "起 HTTP API 与 Web UI，兼收 edge 上传"},
+	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]", desc: "把本机会话增量推给 hub"},
+
+	{group: "wiki", name: "wiki read", use: "weave wiki read <path> [--section <h2>] [--json]", desc: "读一个页面，可只取某个二级标题下的小节"},
+	{group: "wiki", name: "wiki write", use: "weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent]", desc: "整页写入，带 --sources 与 --base-hash 冲突检测"},
+	{group: "wiki", name: "wiki patch", use: `weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]`, desc: "按字面替换局部内容"},
+	{group: "wiki", name: "wiki links", use: "weave wiki links <path>", desc: "列出页面的出链、反链与断链"},
+	{group: "wiki", name: "wiki ls", use: "weave wiki ls [--prefix topics/] [--json]", desc: "列出全部页面"},
+	{group: "wiki", name: "wiki rebuild", use: "weave wiki rebuild", desc: "从 wiki 目录重建索引表"},
+
+	{group: "评审", name: "review open", use: "weave review open --repo /abs/path --range HEAD~1..HEAD | HEAD..WORKTREE [--json]", desc: "对某个 diff 范围开一条评审线"},
+	{group: "评审", name: "review show", use: "weave review show <id> [--json] [--out]", desc: "看一条评审的 diff 与全部批注"},
+	{group: "评审", name: "review ls", use: "weave review ls [--status draft|submitted|addressed] [--json]", desc: "按状态列出评审"},
+	{group: "评审", name: "review comment add", use: "weave review comment add <id> --path p --line n --side new --disposition blocking --body \"…\"", desc: "在 diff 的某一行挂一条批注"},
+	{group: "评审", name: "review submit", use: "weave review submit <id> --verdict request_changes --summary \"…\"", desc: "提交结论：approve|request_changes|comment"},
+	{group: "评审", name: "review reply", use: "weave review reply <id> --comment cid --status resolved --note \"已改\"", desc: "回复某条批注并标记 resolved"},
+	{group: "评审", name: "review done", use: "weave review done <id>", desc: "收尾一条评审"},
+
+	{group: "消息", name: "send", use: `weave send "<body>" [--action] [--page <path>] [--session <id>] [--json] [--data dir]`, desc: "从 agent 侧给人发一条消息，--action 表示需要人拍板"},
+	{group: "消息", name: "msg ls", use: "weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] [--data dir]", desc: "列出收到的消息"},
+	{group: "消息", name: "msg read", use: "weave msg read <id> [--data dir]", desc: "把某条消息标记为已读"},
+
+	{group: "skill", name: "skill install", use: "weave skill install [--all] [--dir <path>] [--dry-run]", desc: "把内置的 SKILL.md 装到各 harness 的技能目录"},
+}
+
+// groupTitles 是 usage 里各分组的标题。
+var groupTitles = map[string]string{"": "会话索引", "wiki": "wiki", "评审": "评审", "消息": "消息", "skill": "skill"}
+
+// groupCmds 是各组在命令行里的前缀，用于拼「选项用 X <子命令> --help 查」。
+var groupCmds = map[string]string{"": "weave", "wiki": "weave wiki", "评审": "weave review", "消息": "weave msg", "skill": "weave skill"}
+
+// lookupUsage 按子命令名查用法行；找不到时返回空。
+func lookupUsage(name string) (cmdUsage, bool) {
+	for _, c := range cmdUsages {
+		if c.name == name {
+			return c, true
+		}
+	}
+	return cmdUsage{}, false
+}
+
+// newFlags 建一个带统一用法说明的 FlagSet，-h/--help 打印该子命令的用法与说明后退出 0。
+func newFlags(name string) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	fs.Usage = func() { printUsageLine(os.Stdout, name) }
+	return fs
+}
+
+// printUsageLine 打印单个子命令的用法与说明。
+func printUsageLine(w io.Writer, name string) {
+	if c, ok := lookupUsage(name); ok {
+		fmt.Fprintf(w, "用法:\n  %s\n      %s\n", c.use, c.desc)
+		return
+	}
+	fmt.Fprintf(w, "用法: weave %s ...\n", name)
+}
+
+// printGroupUsages 打印一个分组的全部子命令，末行提示叶子命令的 --help。
+func printGroupUsages(w io.Writer, group string) {
+	if t := groupTitles[group]; t != "" {
+		fmt.Fprintf(w, "%s:\n", t)
+	}
+	for _, c := range cmdUsages {
+		if c.group == group {
+			fmt.Fprintf(w, "  %s\n      %s\n", c.use, c.desc)
+		}
+	}
+	fmt.Fprintf(w, "\n选项用 %s <子命令> --help 查。\n", groupCmds[group])
+}
+
+// groupOf 由子命令名推出它所属分组；`review --help` 里的 review 也能查到「评审」。
+func groupOf(name string) (string, bool) {
+	if c, ok := lookupUsage(name); ok {
+		return c.group, true
+	}
+	for _, c := range cmdUsages {
+		if strings.HasPrefix(c.name, name+" ") {
+			return c.group, true
+		}
+	}
+	return "", false
+}
+
+// hasHelp 判断参数里是否出现 -h/--help。
+func hasHelp(args []string) bool {
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			return true
+		}
+	}
+	return false
+}
+
+// subcommandHelp 处理分组入口上的 -h/--help：叶子命令交给它自己的 FlagSet，
+// 分组则列出该组全部子命令。返回 true 表示已经处理完，调用方直接返回。
+func subcommandHelp(group string, args []string) bool {
+	if !hasHelp(args) {
+		return false
+	}
+	name := group
+	for _, a := range args {
+		if a == "-h" || a == "--help" {
+			continue
+		}
+		name = strings.TrimSpace(name + " " + a)
+	}
+	if _, leaf := lookupUsage(name); leaf {
+		fs := newFlags(name)
+		fs.SetOutput(os.Stdout)
+		_ = fs.Parse([]string{"--help"})
+		return true
+	}
+	g, ok := groupOf(name)
+	if !ok {
+		return false
+	}
+	fmt.Fprint(os.Stdout, "weave — 多机多 harness 的 agent 会话索引\n\n")
+	printGroupUsages(os.Stdout, g)
+	printDataNote(os.Stdout)
+	return true
+}
+
+// printDataNote 打印数据目录与库文件来源，附在各命令的 --help 之后。
+func printDataNote(w io.Writer) {
+	fmt.Fprintf(w, "\n数据目录优先级: --data > $WEAVE_DATA > $HOME/.weave\n库文件: %s\n", weave.DbPath(""))
+}

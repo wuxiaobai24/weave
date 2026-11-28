@@ -3,7 +3,6 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
-	"flag"
 	"fmt"
 	"net/http"
 	"os"
@@ -14,7 +13,7 @@ import (
 
 // cmdServe 启动只读查询 API。
 func cmdServe(args []string) error {
-	fs := flag.NewFlagSet("serve", flag.ExitOnError)
+	fs := newFlags("serve")
 	addr := fs.String("addr", "127.0.0.1:18080", "监听地址")
 	token := fs.String("token", "", "bearer token，缺省读 WEAVE_TOKEN，都没有则启动时随机生成")
 	noAuth := fs.Bool("no-auth", false, "关闭鉴权，仅供本地调试")

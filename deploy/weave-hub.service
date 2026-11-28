@@ -1,0 +1,13 @@
+[Unit]
+Description=weave hub
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/weave serve --addr 0.0.0.0:8080
+EnvironmentFile=%h/.weave/token
+Environment=WEAVE_DATA=%h/.weave
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
