@@ -1,6 +1,7 @@
 package weave
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"strings"
@@ -70,29 +71,25 @@ type Totals struct {
 type SearchOpts struct {
 	Query   string
 	Limit   int
+	Offset  int
 	Machine string
 	Harness string
 	Kind    string
+	Since   string // 已归一成 tsLayout 的 UTC 下界，空表示不限
 }
 
-// Search 走 FTS5 trigram；query 短于 3 个字符时 trigram 无法切分，退化成 LIKE。
-func Search(db *sql.DB, o SearchOpts) ([]Hit, error) {
+// buildSearch 拼出 Search / SearchTotal 共用的 FROM ... WHERE 与参数。
+func buildSearch(o SearchOpts) (string, []any) {
 	var (
 		sb   strings.Builder
 		args []any
 	)
 	if runeLen(o.Query) >= 3 {
-		sb.WriteString(`SELECT s.id, e.seq, COALESCE(e.ts,''), s.machine, s.harness,
-			COALESCE(s.title,''), e.role, e.kind, COALESCE(e.tool,''), COALESCE(e.line,0),
-			e.text, COALESCE(s.src_path,'')
-			FROM events_fts f JOIN events e ON e.rowid=f.rowid JOIN sessions s ON s.id=e.sid
+		sb.WriteString(`FROM events_fts f JOIN events e ON e.rowid=f.rowid JOIN sessions s ON s.id=e.sid
 			WHERE events_fts MATCH ?`)
 		args = append(args, ftsQuery(o.Query))
 	} else {
-		sb.WriteString(`SELECT s.id, e.seq, COALESCE(e.ts,''), s.machine, s.harness,
-			COALESCE(s.title,''), e.role, e.kind, COALESCE(e.tool,''), COALESCE(e.line,0),
-			e.text, COALESCE(s.src_path,'')
-			FROM events e JOIN sessions s ON s.id=e.sid
+		sb.WriteString(`FROM events e JOIN sessions s ON s.id=e.sid
 			WHERE e.text LIKE ?`)
 		args = append(args, "%"+o.Query+"%")
 	}
@@ -108,10 +105,30 @@ func Search(db *sql.DB, o SearchOpts) ([]Hit, error) {
 		sb.WriteString(" AND e.kind=?")
 		args = append(args, o.Kind)
 	}
-	sb.WriteString(" ORDER BY e.ts DESC, s.id, e.seq LIMIT ?")
-	args = append(args, o.Limit)
+	if o.Since != "" {
+		sb.WriteString(" AND e.ts >= ?")
+		args = append(args, o.Since)
+	}
+	return sb.String(), args
+}
 
-	rows, err := db.Query(sb.String(), args...)
+// Search 走 FTS5 trigram；query 短于 3 个字符时 trigram 无法切分，退化成 LIKE。
+func Search(db *sql.DB, o SearchOpts) ([]Hit, error) {
+	return SearchContext(context.Background(), db, o)
+}
+
+// SearchContext 是带取消语义的 Search，HTTP 层用它保证请求超时真正生效。
+func SearchContext(ctx context.Context, db *sql.DB, o SearchOpts) ([]Hit, error) {
+	from, args := buildSearch(o)
+	sb := strings.Builder{}
+	sb.WriteString(`SELECT s.id, e.seq, COALESCE(e.ts,''), s.machine, s.harness,
+		COALESCE(s.title,''), e.role, e.kind, COALESCE(e.tool,''), COALESCE(e.line,0),
+		e.text, COALESCE(s.src_path,'') `)
+	sb.WriteString(from)
+	sb.WriteString(" ORDER BY e.ts DESC, s.id, e.seq LIMIT ? OFFSET ?")
+	args = append(args, o.Limit, o.Offset)
+
+	rows, err := db.QueryContext(ctx, sb.String(), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -248,8 +265,14 @@ func indexRunes(hay, needle []rune) int {
 
 // Count 返回库内事件总数与会话总数。
 func Count(db *sql.DB) (int, int, error) {
+	ev, ss, err := CountContext(context.Background(), db)
+	return ev, ss, err
+}
+
+// CountContext 是带取消语义的 Count。
+func CountContext(ctx context.Context, db *sql.DB) (int, int, error) {
 	var ev, ss int
-	err := db.QueryRow(`SELECT (SELECT COUNT(*) FROM events), (SELECT COUNT(*) FROM sessions)`).Scan(&ev, &ss)
+	err := db.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM events), (SELECT COUNT(*) FROM sessions)`).Scan(&ev, &ss)
 	return ev, ss, err
 }
 

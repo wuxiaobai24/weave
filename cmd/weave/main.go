@@ -27,6 +27,8 @@ func main() {
 		err = cmdSearch(args)
 	case "show":
 		err = cmdShow(args)
+	case "serve":
+		err = cmdServe(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -48,6 +50,7 @@ func usage() {
   weave stats
   weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]
   weave show <id>:<seq> [--radius 3]
+  weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth]
 
 库文件: `+weave.DBPath()+`
 `)
