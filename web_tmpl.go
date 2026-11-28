@@ -142,6 +142,68 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .wiki .side li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;align-items:start}
 .empty{color:var(--dim);padding:20px 12px;border:1px dashed var(--line);border-radius:8px}
+.rvlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.rvlist li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
+.rvlist li.open{border-left-color:#fbbf24}
+.rvlist li.submitted{border-left-color:var(--accent)}
+.rvlist li.addressed{border-left-color:#4ade80}
+.rvlist .rvhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:12px;color:var(--dim)}
+.rvlist .rvhead a{font-size:13px}
+.rvlist .rvsub{color:var(--dim);font-size:12px;overflow-wrap:anywhere;margin-top:2px}
+.badge{display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;border:1px solid var(--line)}
+.badge.open{color:#fbbf24;border-color:#70561a;background:#2a2113}
+.badge.resolved{color:#4ade80;border-color:#1f5a34;background:#10241a}
+.badge.wontfix{color:var(--dim)}
+.badge.outdated{color:#fca5a5;border-color:#5a2323;background:#2a1414}
+.badge.blocking{color:#fca5a5;border-color:#5a2323}
+.badge.suggested{color:var(--accent);border-color:#245a52}
+.badge.nit{color:var(--tool);border-color:#3f3a63}
+.badge.question{color:#7dd3fc;border-color:#1e4a63}
+.badge.draft{color:var(--dim)}
+.badge.submitted{color:var(--accent);border-color:#245a52}
+.badge.addressed{color:#4ade80;border-color:#1f5a34}
+.badge.approve{color:#4ade80;border-color:#1f5a34}
+.badge.request_changes{color:#fca5a5;border-color:#5a2323}
+.badge.comment{color:#7dd3fc;border-color:#1e4a63}
+.diff{border:1px solid var(--line);border-radius:8px;background:var(--panel);margin-bottom:16px;min-width:0;overflow:hidden}
+.diff>summary{cursor:pointer;padding:8px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:13px;overflow-wrap:anywhere}
+.diff>summary::marker{content:""}
+.diff>summary::-webkit-details-marker{display:none}
+.diff>summary .fpath{color:var(--accent);overflow-wrap:anywhere}
+.diff>summary .stat{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
+.diff>summary .stat .a{color:#4ade80}
+.diff>summary .stat .d{color:#fca5a5}
+.diffbody{border-top:1px solid var(--line)}
+.flines{--cols:max-content max-content max-content minmax(0,1fr) max-content;display:grid;grid-template-columns:var(--cols)}
+.hunkhead{grid-column:1/-1;background:#0d1117;color:var(--dim);padding:4px 10px;font-size:12px;white-space:pre;overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.lnrep{grid-column:1/-1;min-width:0}
+.lnrep>summary::marker{content:""}
+.lnrep>summary::-webkit-details-marker{display:none}
+.lnrep>summary{display:grid;grid-template-columns:var(--cols);align-items:start;cursor:pointer;list-style:none;min-width:0}
+.lnrep>summary:hover>.add{color:var(--accent)}
+.no{text-align:right;padding:0 6px;color:var(--dim);font-size:12px;user-select:none;white-space:nowrap;border-right:1px solid var(--line)}
+.sg{text-align:center;user-select:none;white-space:nowrap;color:var(--dim);padding:0 4px}
+.tx{padding:0 10px;white-space:pre;font:inherit;overflow-x:auto;scrollbar-width:thin;min-width:0}
+.add{padding:0 10px;white-space:nowrap;text-align:right;color:var(--dim);font-size:13px;user-select:none;line-height:1.4}
+.l-add .tx{background:#0f2a1c;color:#c8f2d8}
+.l-add .sg{color:#4ade80;background:#0f2a1c}
+.l-del .tx{background:#2a1414;color:#f6d0d0}
+.l-del .sg{color:#fca5a5;background:#2a1414}
+.cmt{grid-column:1/-1;background:#1b1a10;border-left:3px solid #fbbf24;border-radius:0 6px 6px 0;padding:6px 10px;margin:4px 8px;font-size:13px;min-width:0}
+.cmt .cbody{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
+.cmt .chead{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;font-size:11px;color:var(--dim)}
+.cmt .cnote{color:var(--dim);font-size:11px;margin-top:2px}
+.cmtform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:4px 8px 8px}
+.cmtform label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--dim);letter-spacing:.06em;min-width:0}
+.cmtform select,.cmtform textarea{background:#0b0d11;color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit;padding:4px 6px;max-width:100%}
+.cmtform textarea{width:100%;min-height:3.2em;resize:vertical}
+.cmtform .grow{flex:1 1 16em;min-width:0}
+.cmtform button,.submitbox button{padding:5px 10px;border-radius:5px;border:1px solid var(--accent);background:var(--accent);color:#04211d;font:inherit;font-weight:600;cursor:pointer}
+.submitbox{display:flex;flex-direction:column;gap:10px}
+.submitbox .vrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px}
+.submitbox .vrow label{display:flex;gap:6px;align-items:center}
+.submitbox textarea{width:100%;min-height:4.5em;background:#0b0d11;color:var(--ink);border:1px solid var(--line);border-radius:6px;font:inherit;padding:6px 8px;resize:vertical;max-width:100%}
+.submitbox .err{color:#fca5a5;font-size:13px}
 .login{max-width:360px;margin:60px auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px}
 .login input{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#0d1117;color:var(--ink);font:inherit;margin:8px 0}
 .login button{width:100%;padding:8px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#04211d;font:inherit;font-weight:600;cursor:pointer}
@@ -156,6 +218,10 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
   .top{padding:8px 12px;gap:8px}
   .top nav{gap:8px;font-size:13px}
   h1{font-size:16px}
+  .diff>summary{padding:6px 8px}
+  .no{padding:0 3px}
+  .tx{padding:0 6px}
+  .cmt,.cmtform{margin:4px 3px}
 }
 `
 
@@ -175,7 +241,7 @@ const shellTmpl = `<!DOCTYPE html>
     <input type="search" name="q" placeholder="搜索全部会话" value="{{.Query}}" aria-label="搜索">
     <button type="submit">搜索</button>
   </form>
-  <nav><a href="/">时间线</a><a href="/sessions">会话</a><a href="/wiki">wiki</a></nav>
+  <nav><a href="/">时间线</a><a href="/sessions">会话</a><a href="/reviews">review</a><a href="/wiki">wiki</a></nav>
 </header>
 <div class="layout">
   <main>
@@ -359,6 +425,110 @@ const wikiPageTmpl = `{{define "body"}}
 </div>
 {{end}}`
 
+// reviewsTmpl 是 /reviews 的正文。
+const reviewsTmpl = `{{define "body"}}
+<h1>review <span class="n">共 {{.Total}} 条</span></h1>
+{{if .Rows}}<ul class="rvlist">
+{{range .Rows}}  <li class="{{.Status}}">
+    <div class="rvhead">
+      <a href="/review/{{.ID}}">{{.ID}}</a>
+      <span class="badge {{.Status}}">{{.Status}}</span>
+      <span class="badge {{.Verdict}}">{{.Verdict}}</span>
+      <span>r{{.Round}}</span>
+      <span>{{.Files}} 文件</span>
+      <span>批注 {{.Open}}/{{.Total}}</span>
+      <span class="stat">{{.Created}}{{with .When}} → {{.}}{{end}}</span>
+    </div>
+    <div class="rvsub">{{.Repo}} · {{.Range}}{{with .Summary}} · {{.}}{{end}}</div>
+  </li>
+{{end}}</ul>
+{{else}}<p class="empty">还没有 review。用 <code>weave review open --repo ... --range ...</code> 开一轮。</p>
+{{end}}
+{{end}}`
+
+// reviewTmpl 是 /review/{id} 的正文：分文件 diff、行内批注、底部提交区。
+const reviewTmpl = `{{define "body"}}
+<h1>review {{.ID}} <span class="badge {{.Status}}">{{.Status}}</span> <span class="badge {{.Verdict}}">{{.Verdict}}</span></h1>
+<section class="box">
+  <dl class="kv">
+    <div><dt>repo</dt><dd>{{with .Repo}}{{.}}{{else}}—{{end}}</dd></div>
+    <div><dt>range</dt><dd>{{with .Range}}{{.}}{{else}}—{{end}}</dd></div>
+    <div><dt>base → head</dt><dd>{{with .Base}}{{.}}{{else}}—{{end}} → {{with .Head}}{{.}}{{else}}—{{end}}</dd></div>
+    <div><dt>round</dt><dd>r{{.Round}}</dd></div>
+    <div><dt>文件 / 行</dt><dd>{{.NFiles}} 个 · <span class="a">+{{.Add}}</span> <span class="d">−{{.Del}}</span></dd></div>
+    <div><dt>批注</dt><dd>open {{.Open}} / 共 {{.Total}}</dd></div>
+    <div><dt>作者</dt><dd>{{.Author}}</dd></div>
+    <div><dt>时间</dt><dd>{{.Created}}{{with .Submitted}} → 提交于 {{.}}{{end}}</dd></div>
+  </dl>
+</section>
+{{if .Error}}<p class="empty err" style="color:#fca5a5">{{.Error}}</p>
+{{end}}{{if .Truncated}}<p class="empty">patch 太长，已截断：只展示前 2MB 内的行。</p>
+{{end}}{{if .Orphans}}<section class="box">
+  <h2 style="margin-top:0">挂不到当前 diff 行的批注</h2>
+{{range .Orphans}}  <div class="cmt">
+    <div class="chead"><span class="badge {{.Disposition}}">{{.Disposition}}</span><span class="badge {{.Status}}">{{.Status}}</span><span>{{.Path}}:{{.Line}} {{.Side}}</span></div>
+    <div class="cbody">{{.Body}}</div>
+  </div>
+{{end}}</section>
+{{end}}
+{{range .Diff}}<details class="diff" open>
+  <summary><span class="fpath">{{.Path}}</span><span class="stat"><span class="a">+{{.Add}}</span> <span class="d">−{{.Del}}</span></span></summary>
+  <div class="diffbody">
+{{if .Note}}    <p class="empty" style="margin:8px">{{.Note}}</p>
+{{else}}    <div class="flines">
+{{range .Hunks}}      <div class="hunkhead">{{.Header}}</div>
+{{range .Lines}}      <details class="lnrep {{.Class}}">
+        <summary>
+          <span class="no">{{if .Old}}{{.Old}}{{end}}</span>
+          <span class="no">{{if .New}}{{.New}}{{end}}</span>
+          <span class="sg">{{.Sign}}</span>
+          <span class="tx">{{.Text}}</span>
+          <span class="add" aria-label="在这一行加批注">+</span>
+        </summary>
+        <form class="cmtform" method="post" action="{{$.CommentURL}}">
+          <input type="hidden" name="path" value="{{.Path}}">
+          <input type="hidden" name="line" value="{{.Line}}">
+          <input type="hidden" name="side" value="{{.Side}}">
+          <label>分级<select name="disposition">
+            <option value="blocking">blocking</option>
+            <option value="suggested">suggested</option>
+            <option value="nit">nit</option>
+            <option value="question">question</option>
+          </select></label>
+          <span class="grow"><label>批注<textarea name="body" required placeholder="这里要改什么"></textarea></label></span>
+          <button type="submit">加批注</button>
+        </form>
+      </details>
+{{range .Comments}}      <div class="cmt">
+        <div class="chead"><span class="badge {{.Disposition}}">{{.Disposition}}</span><span class="badge {{.Status}}">{{.Status}}</span><span>{{.Path}}:{{.Line}} {{.Side}}</span><span>{{.ID}}</span></div>
+        <div class="cbody">{{.Body}}</div>
+{{if .Note}}        <div class="cnote">结清说明：{{.Note}}</div>
+{{end}}      </div>
+{{end}}{{end}}{{end}}    </div>
+{{end}}  </div>
+</details>
+{{else}}<p class="empty">这一轮没有可渲染的 diff。</p>
+{{end}}{{if .ReadOnly}}<section class="box">
+  <h2 style="margin-top:0">已提交</h2>
+  <dl class="kv">
+    <div><dt>verdict</dt><dd><span class="badge {{.Verdict}}">{{.Verdict}}</span></dd></div>
+    <div><dt>提交于</dt><dd>{{with .Submitted}}{{.}}{{else}}—{{end}}</dd></div>
+    <div><dt>批注</dt><dd>open {{.Open}} / 共 {{.Total}}</dd></div>
+  </dl>
+{{with .Summary}}  <p class="cbody">{{.}}</p>
+{{end}}</section>
+{{else}}<section class="box submitbox" id="submit">
+  <h2 style="margin-top:0">提交 review</h2>
+  <form method="post" action="{{.SubmitURL}}" class="submitbox">
+    <div class="vrow">
+{{range .Verdicts}}      <label><input type="radio" name="verdict" value="{{.Value}}"{{if eq .Value "comment"}} checked{{end}}> {{.Label}}</label>
+{{end}}    </div>
+    <textarea name="summary" placeholder="总体意见（可选）"></textarea>
+    <div><button type="submit">提交 review</button></div>
+  </form>
+</section>
+{{end}}{{end}}`
+
 // loginTmpl 是登录页面，整页独立，不带侧栏数据。
 const loginTmpl = `<!DOCTYPE html>
 <html lang="zh">
@@ -402,5 +572,7 @@ var (
 	webTmplError     = mustTmpl(errTmpl)
 	webTmplWikiIndex = mustTmpl(wikiIndexTmpl)
 	webTmplWikiPage  = mustTmpl(wikiPageTmpl)
+	webTmplReviews   = mustTmpl(reviewsTmpl)
+	webTmplReview    = mustTmpl(reviewTmpl)
 	webTmplLogin     = template.Must(template.New("login").Parse(loginTmpl))
 )
