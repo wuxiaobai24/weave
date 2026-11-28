@@ -1,10 +1,13 @@
 package weave
 
 import (
+	"crypto/sha1"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	_ "modernc.org/sqlite"
 )
@@ -54,6 +57,35 @@ func MachineID() string {
 		return "unknown"
 	}
 	return h
+}
+
+// DbPath 返回库文件路径，优先 serve/edge 的 --data，其次 WEAVE_DB，最后 $HOME/.weave。
+func DbPath(data string) string {
+	if data != "" {
+		return filepath.Join(data, "weave.db")
+	}
+	return DBPath()
+}
+
+// RawPath 是远端文件的落盘位置：<data>/raw/<machine>/<harness>/<sha1(path)[:12]>-<basename>。
+func RawPath(data, machine, harness, path string) string {
+	sum := sha1.Sum([]byte(path))
+	return filepath.Join(data, "raw", sanitizeSeg(machine), sanitizeSeg(harness),
+		hex.EncodeToString(sum[:])[:12]+"-"+sanitizeSeg(filepath.Base(path)))
+}
+
+// sanitizeSeg 把可能带路径分隔符或上跳的段换成安全字符，防止写到 raw 目录之外。
+func sanitizeSeg(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' || r == 0 || r < 0x20 {
+			return '_'
+		}
+		return r
+	}, s)
+	if s == "" || s == "." || s == ".." {
+		return "_"
+	}
+	return s
 }
 
 // Open 打开库、建表、开 WAL。

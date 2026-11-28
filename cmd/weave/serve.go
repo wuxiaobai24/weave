@@ -18,6 +18,7 @@ func cmdServe(args []string) error {
 	addr := fs.String("addr", "127.0.0.1:18080", "监听地址")
 	token := fs.String("token", "", "bearer token，缺省读 WEAVE_TOKEN，都没有则启动时随机生成")
 	noAuth := fs.Bool("no-auth", false, "关闭鉴权，仅供本地调试")
+	data := fs.String("data", "", "数据目录，缺省 $HOME/.weave；raw/<machine>/<harness>/ 落在它下面")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -34,19 +35,21 @@ func cmdServe(args []string) error {
 		}
 		fmt.Fprintf(os.Stderr, "weave serve: 未提供 token，本次生成: %s\n", tok)
 	}
-	db, err := weave.Open(weave.DBPath())
+	db, err := weave.Open(weave.DbPath(*data))
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
 	srv := &http.Server{
-		Addr:              *addr,
-		Handler:           (&weave.Server{DB: db, Token: tok}).Handler(),
+		Addr: *addr,
+		Handler: (&weave.Server{DB: db, Token: tok, Data: *data, Logf: func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "weave serve: "+f+"\n", a...)
+		}}).Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-	fmt.Fprintf(os.Stderr, "weave serve: listening on http://%s  auth=%v  db=%s\n",
-		*addr, tok != "", weave.DBPath())
+	fmt.Fprintf(os.Stderr, "weave serve: listening on http://%s  auth=%v  db=%s  data=%s\n",
+		*addr, tok != "", weave.DbPath(*data), *data)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		return err
 	}

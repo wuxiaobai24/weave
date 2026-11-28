@@ -12,8 +12,13 @@ go build -o weave ./cmd/weave
 ./weave stats
 ./weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]
 ./weave show <id>:<seq> [--radius 3]
-./weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth]
+./weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]
+./weave edge  --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]
 ```
+
+`serve` 与 `edge` 组成采集链路：hub 收 `POST /v1/ingest` 的文件块落到 `<data>/raw/<machine>/<harness>/`
+并立即解析入库，`WS /v1/edge` 只做注册与心跳；edge 每 2s 扫一遍本机会话文件，按 `<home>/.weave/edge-state.json`
+里记的 `(inode, size, offset)` 上传增量。验收脚本见 `scripts/t03-accept.sh`。
 
 库文件默认 `/home/wxb24/.weave/weave.db`（WAL），可用 `WEAVE_DB` 覆盖；机器标识默认取主机名，
 可用 `WEAVE_MACHINE` 覆盖。
@@ -60,8 +65,19 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 | `GET /v1/sessions` | 会话列表，按开始时间倒序，支持 `machine` `harness` `since` `limit` `offset` |
 | `GET /v1/sessions/{id}` | 单会话与事件分页 |
 | `GET /v1/timeline` | 指定日期（服务器本地时区）的会话活动流，`date` 缺省为今天 |
-| `GET /v1/machines` | 每台机器的会话数、事件数与最后活动时间 |
+| `GET /v1/machines` | 每台机器的会话数、事件数、最后活动时间与 `online` |
+| `POST /v1/ingest` | edge 上传文件块，头带 `X-Weave-Machine/Harness/Path/Offset/Size` |
+| `WS /v1/edge` | edge 保活：`hello`/`hello_ok` 握手，之后 20s 一次 `ping`/`pong` |
 
 鉴权读 `Authorization: Bearer <token>`，token 依次取 `--token`、`WEAVE_TOKEN`、启动时随机生成
 （打印到 stderr）；`--no-auth` 关闭。`since` 接受 `7d` / `24h` / RFC3339。`OPTIONS` 预检返回 204
 并放开 CORS，供后续 Web UI 使用。
+
+### 采集链路的不变量
+
+- hub 归档文件 `raw/<machine>/<harness>/<sha1(path)[:12]>-<basename>` 的字节序列恒等于 edge 端源文件，
+  ingest 只在 `offset == 归档当前大小` 时追加；两端记录不一致回 `409 {"need_full":true}`，edge 收到后位点归零。
+- 从 0 重传而归档已经是这份完整内容（edge 丢了状态文件）时只重解析、不写字节，因此重传幂等。
+- 每次上传成功后 hub 整份重解析该会话并原地覆盖入库，`events` 与 FTS 行不会因重复上传而增殖。
+- edge 在任一段上传成功后才推进 `offset`，进程随时被杀只会重传，不会漏传。
+- 心跳间隔 20s，超过 40s 没收到 `pong` 只标记离线，不主动断开，由 edge 自己按 1s→60s 退避重连。

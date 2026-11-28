@@ -8,6 +8,16 @@ import (
 // Adapter 解析一种 harness 的 jsonl，返回会话元信息与事件序列。
 type Adapter func(r io.Reader, stem string) (Meta, []Event, error)
 
+// AdapterFor 按 harness 名取解析器，未知 harness 退回通用解析器。
+func AdapterFor(harness string) Adapter {
+	for _, s := range Sources {
+		if s.Harness == harness {
+			return s.Adapter
+		}
+	}
+	return adGeneric
+}
+
 // stripExt 去掉 .jsonl 后缀，得到 native_id 的兜底值。
 func stripExt(stem string) string {
 	return strings.TrimSuffix(stem, ".jsonl")

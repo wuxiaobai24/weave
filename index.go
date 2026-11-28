@@ -157,14 +157,28 @@ func (ix *Indexer) warn(path string, err error) {
 	}
 }
 
+// IndexFile 解析单个已知文件并整份重写入库。hub 收到新区块后立刻调它，
+// 幂等性与 Index 里的逐文件处理一致：按 sid 原地替换，不产生第二条会话。
+func (ix *Indexer) IndexFile(j Job) (int, error) {
+	fi, err := os.Stat(j.Path)
+	if err != nil {
+		return 0, err
+	}
+	return ix.indexOne(j, fi)
+}
+
 // indexOne 解析单个文件并用一个事务替换该会话的全部事件与 FTS 行。
 func (ix *Indexer) indexOne(j Job, fi os.FileInfo) (int, error) {
 	f, err := os.Open(j.Path)
 	if err != nil {
 		return 0, err
 	}
+	ad := j.Adapter
+	if ad == nil {
+		ad = AdapterFor(j.Harness)
+	}
 	stem := strings.TrimSuffix(filepath.Base(j.Path), ".jsonl")
-	meta, evs, err := j.Adapter(f, stem)
+	meta, evs, err := ad(f, stem)
 	f.Close()
 	if err != nil {
 		return 0, err

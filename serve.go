@@ -21,12 +21,24 @@ const HandlerTimeout = 10 * time.Second
 // summaryRunes 是检索结果 text 摘要的字数上限。
 const summaryRunes = 300
 
-// Server 承载只读查询 API。Token 为空表示不鉴权。
+// Server 承载查询 API 与采集入口。Token 为空表示不鉴权。
+// Data 是数据目录（raw 归档所在），为空时 ingest 只写库不落盘。
 type Server struct {
 	DB    *sql.DB
 	Token string
+	Data  string
 	// Now 供测试替换时钟；为空时用 time.Now。
 	Now func() time.Time
+	// edges 是已注册的 edge 连接，ingest 与 WS 都会用到。
+	edges edgeRegistry
+	// Logf 接收采集链路的告警；为空时丢弃。
+	Logf func(format string, args ...any)
+}
+
+func (s *Server) logf(format string, args ...any) {
+	if s.Logf != nil {
+		s.Logf(format, args...)
+	}
 }
 
 // Handler 返回装配好鉴权、CORS 与超时的 http.Handler。
@@ -52,6 +64,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Path != "/v1/health" && !s.authorized(r) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
+		return
+	}
+	// 采集入口是写请求：ingest 收字节，/v1/edge 升级成 WS。
+	if r.URL.Path == "/v1/ingest" {
+		s.handleIngest(w, r)
+		return
+	}
+	if r.URL.Path == "/v1/edge" {
+		s.handleEdge(w, r)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -99,8 +120,8 @@ func (s *Server) authorized(r *http.Request) bool {
 func writeCORS(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
-	h.Set("Access-Control-Allow-Methods", "GET, OPTIONS")
-	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Weave-Machine, X-Weave-Harness, X-Weave-Path, X-Weave-Offset, X-Weave-Size")
 	h.Set("Access-Control-Max-Age", "600")
 }
 
@@ -450,12 +471,13 @@ func (s *Server) handleTimeline(ctx context.Context, w http.ResponseWriter, r *h
 	}{from.Format("2006-01-02"), out})
 }
 
-// machineJSON 是 /v1/machines 的一行。
+// machineJSON 是 /v1/machines 的一行。online 表示本进程上有 edge 连接且 40s 内有过 pong。
 type machineJSON struct {
 	Machine  string `json:"machine"`
 	Sessions int    `json:"sessions"`
 	Events   int    `json:"events"`
 	LastSeen string `json:"last_seen"`
+	Online   bool   `json:"online"`
 }
 
 func (s *Server) handleMachines(ctx context.Context, w http.ResponseWriter) {
@@ -464,10 +486,19 @@ func (s *Server) handleMachines(ctx context.Context, w http.ResponseWriter) {
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
+	now := s.now()
 	out := make([]machineJSON, 0, len(stats))
+	seen := map[string]bool{}
 	for _, m := range stats {
+		seen[m.Machine] = true
 		out = append(out, machineJSON{Machine: m.Machine, Sessions: m.Sessions,
-			Events: m.Events, LastSeen: m.LastSeen})
+			Events: m.Events, LastSeen: m.LastSeen, Online: s.edges.online(m.Machine, now)})
+	}
+	// 刚上线、尚未传过数据的机器也要出现在列表里，否则看不到"连上但空"的状态。
+	for _, m := range s.edges.machines() {
+		if !seen[m] {
+			out = append(out, machineJSON{Machine: m, Online: s.edges.online(m, now)})
+		}
 	}
 	writeJSON(w, struct {
 		Machines []machineJSON `json:"machines"`
