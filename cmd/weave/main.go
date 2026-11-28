@@ -33,6 +33,8 @@ func main() {
 		err = cmdEdge(args)
 	case "wiki":
 		err = cmdWiki(args)
+	case "review":
+		err = cmdReview(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -62,6 +64,13 @@ func usage() {
   weave wiki links <path>
   weave wiki ls [--prefix topics/] [--json]
   weave wiki rebuild
+  weave review open --repo /abs/path --range HEAD~1..HEAD | HEAD..WORKTREE [--json]
+  weave review show <id> [--json] [--out]
+  weave review ls [--status draft|submitted|addressed] [--json]
+  weave review comment add <id> --path p --line n --side new --disposition blocking --body "…"
+  weave review submit <id> --verdict request_changes --summary "…"
+  weave review reply <id> --comment cid --status resolved --note "已改"
+  weave review done <id>
 
 库文件: `+weave.DBPath()+`
 `)

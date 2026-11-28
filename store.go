@@ -50,8 +50,35 @@ CREATE INDEX IF NOT EXISTS idx_links_to ON wiki_links(to_path);
 CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
   path, title, body, tokenize='trigram');
 
+CREATE TABLE IF NOT EXISTS reviews(
+  id TEXT PRIMARY KEY,
+  target_type TEXT,
+  target_id TEXT,
+  round INTEGER DEFAULT 1,
+  verdict TEXT,
+  summary TEXT, author TEXT,
+  status TEXT,
+  created_at TEXT, submitted_at TEXT,
+  base_sha TEXT, head_sha TEXT);
+
+CREATE TABLE IF NOT EXISTS diffs(
+  id TEXT PRIMARY KEY, repo TEXT, machine TEXT,
+  range TEXT, base_sha TEXT, head_sha TEXT,
+  patch TEXT, files_json TEXT, bytes INTEGER, created_at TEXT);
+
+CREATE TABLE IF NOT EXISTS comments(
+  id TEXT PRIMARY KEY, review_id TEXT,
+  anchor_json TEXT,
+  path TEXT, side TEXT, line INTEGER, base_sha TEXT,
+  body TEXT,
+  disposition TEXT,
+  status TEXT,
+  resolved_at TEXT, resolve_note TEXT);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(machine, harness);
 CREATE INDEX IF NOT EXISTS idx_sessions_path ON sessions(src_path);
+CREATE INDEX IF NOT EXISTS idx_comments_review ON comments(review_id);
+CREATE INDEX IF NOT EXISTS idx_reviews_target ON reviews(target_type, target_id, round);
 `
 
 // DBPath 返回库文件路径，可用 WEAVE_DB 覆盖。
