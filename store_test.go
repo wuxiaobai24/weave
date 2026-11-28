@@ -1,0 +1,291 @@
+package weave
+
+import (
+	"database/sql"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// fixture 在临时 HOME 下铺一份两会话的 pi 目录，并返回 HOME。
+func fixture(t *testing.T) (string, string) {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".pi", "agent", "sessions", "--proj--")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	first := filepath.Join(dir, "2026-01-01T00-00-00-000Z_aaa.jsonl")
+	write(t, filepath.Join(dir, "s1.jsonl"), piSample)
+	write(t, first, `{"type":"session","id":"aaa","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/proj"}
+{"type":"message","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"线上请求超时怎么查"}]}}
+`)
+	return home, first
+}
+
+func write(t *testing.T, p, body string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newIndexer(t *testing.T, home, dbPath string) (*Indexer, func()) {
+	t.Helper()
+	t.Setenv("WEAVE_MACHINE", "testbox")
+	db, err := Open(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &Indexer{DB: db, Home: home, Log: io.Discard}, func() { db.Close() }
+}
+
+// TestIndexIncremental 校验增量规则与 sessions.id 稳定。
+func TestIndexIncremental(t *testing.T) {
+	home, first := fixture(t)
+	ix, closer := newIndexer(t, home, filepath.Join(t.TempDir(), "w.db"))
+	defer closer()
+
+	st, err := ix.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Indexed != 2 || st.Events != 4 || st.Failed != 0 {
+		t.Fatalf("first index = %+v", st)
+	}
+
+	ids := map[string]int64{}
+	rows, err := ix.DB.Query("SELECT sid, id FROM sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var s string
+		var id int64
+		if err := rows.Scan(&s, &id); err != nil {
+			t.Fatal(err)
+		}
+		ids[s] = id
+	}
+	rows.Close()
+
+	// 文件没变：全部跳过，id 不变。
+	st, err = ix.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Indexed != 0 || st.Skipped != 2 {
+		t.Fatalf("second index = %+v", st)
+	}
+	for sid, id := range ids {
+		var got int64
+		if err := ix.DB.QueryRow("SELECT id FROM sessions WHERE sid=?", sid).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != id {
+			t.Fatalf("session id drifted: %s %d -> %d", sid, id, got)
+		}
+	}
+
+	// 追加内容并改 mtime：只重索引那一份，事件被整体重写，id 仍不变。
+	write(t, first, `{"type":"session","id":"aaa","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/proj"}
+{"type":"message","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"线上请求超时怎么查"}]}}
+{"type":"message","timestamp":"2026-01-01T00:00:09.000Z","message":{"role":"assistant","content":[{"type":"text","text":"先看 proxy_read_timeout"}]}}
+`)
+	bumpMtime(t, first)
+	st, err = ix.Index()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Indexed != 1 || st.Events != 2 || st.Skipped != 1 {
+		t.Fatalf("third index = %+v", st)
+	}
+	var id int64
+	var n int
+	if err := ix.DB.QueryRow("SELECT id, n_msg FROM sessions WHERE sid='testbox:pi:aaa'").Scan(&id, &n); err != nil {
+		t.Fatal(err)
+	}
+	if id != ids["testbox:pi:aaa"] || n != 2 {
+		t.Fatalf("id=%d n_msg=%d want %d/2", id, n, ids["testbox:pi:aaa"])
+	}
+	var evs int
+	if err := ix.DB.QueryRow("SELECT COUNT(*) FROM events WHERE sid=?", id).Scan(&evs); err != nil {
+		t.Fatal(err)
+	}
+	if evs != 2 {
+		t.Fatalf("events after rewrite = %d, want 2", evs)
+	}
+	// FTS 是外部内容表，重写后不能留下旧索引行。
+	var fts int
+	if err := ix.DB.QueryRow("SELECT COUNT(*) FROM events_fts").Scan(&fts); err != nil {
+		t.Fatal(err)
+	}
+	var all int
+	if err := ix.DB.QueryRow("SELECT COUNT(*) FROM events").Scan(&all); err != nil {
+		t.Fatal(err)
+	}
+	if fts != all {
+		t.Fatalf("fts rows = %d, events = %d", fts, all)
+	}
+}
+
+// bumpMtime 把文件 mtime 往前推，模拟后续追加。
+func bumpMtime(t *testing.T, p string) {
+	t.Helper()
+	fi, err := os.Stat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nt := fi.ModTime().AddDate(0, 0, -1)
+	if err := os.Chtimes(p, nt, nt); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSearchAndShow 校验中文 trigram 检索、短查询降级、过滤与上下文展开。
+func TestSearchAndShow(t *testing.T) {
+	home, _ := fixture(t)
+	ix, closer := newIndexer(t, home, filepath.Join(t.TempDir(), "w.db"))
+	defer closer()
+	if _, err := ix.Index(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 三字以上走 FTS5 trigram。
+	hits, err := Search(ix.DB, SearchOpts{Query: "请求超时", Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("fts hits = %+v", hits)
+	}
+	for _, h := range hits {
+		if h.SID == 0 || h.Machine != "testbox" || h.Harness != "pi" ||
+			!strings.Contains(h.Text, "请求超时") {
+			t.Fatalf("hit = %+v", h)
+		}
+	}
+
+	// 两个字符：trigram 切不出词，降级 LIKE 仍能命中。
+	hits, err = Search(ix.DB, SearchOpts{Query: "超时", Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 2 {
+		t.Fatalf("short query hits = %d, want 2", len(hits))
+	}
+
+	// 过滤器生效。
+	hits, err = Search(ix.DB, SearchOpts{Query: "超时", Limit: 5, Harness: "codex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 0 {
+		t.Fatalf("harness filter hits = %d, want 0", len(hits))
+	}
+
+	// 英文子串同样能命中。
+	hits, err = Search(ix.DB, SearchOpts{Query: "proxy_read_timeout", Limit: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 {
+		t.Fatalf("ascii hits = %d, want 1", len(hits))
+	}
+
+	// 引号不会破坏 FTS 语法。
+	if _, err := Search(ix.DB, SearchOpts{Query: `a"b`, Limit: 5}); err != nil {
+		t.Fatalf("quoted query: %v", err)
+	}
+
+	// show 展开命中前后 3 条。
+	all, err := Search(ix.DB, SearchOpts{Query: "proxy_read_timeout", Limit: 1})
+	if err != nil || len(all) != 1 {
+		t.Fatalf("seed hit: %v %+v", err, all)
+	}
+	c, err := Show(ix.DB, all[0].SID, all[0].Seq, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Session.Machine != "testbox" || len(c.Events) != 3 || c.HitSeq != all[0].Seq {
+		t.Fatalf("context = %+v", c)
+	}
+	if _, err := Show(ix.DB, 99999, 0, 3); err == nil {
+		t.Fatal("missing session should error")
+	}
+}
+
+// TestStats 校验按 harness 汇总。
+func TestStats(t *testing.T) {
+	home, _ := fixture(t)
+	ix, closer := newIndexer(t, home, filepath.Join(t.TempDir(), "w.db"))
+	defer closer()
+	if _, err := ix.Index(); err != nil {
+		t.Fatal(err)
+	}
+	stats, tot, err := Stats(ix.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats) != 1 || stats[0].Harness != "pi" || stats[0].Sessions != 2 || stats[0].Events != 4 {
+		t.Fatalf("stats = %+v", stats)
+	}
+	if stats[0].Chars == 0 || stats[0].First == "" || stats[0].Last == "" {
+		t.Fatalf("stats detail = %+v", stats[0])
+	}
+	if tot.Sessions != 2 || tot.Events != 4 {
+		t.Fatalf("totals = %+v", tot)
+	}
+}
+
+// TestWALMode 校验库确实跑在 WAL 且表结构与契约一致。
+func TestWALMode(t *testing.T) {
+	db, err := Open(filepath.Join(t.TempDir(), "w.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var mode string
+	if err := db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.EqualFold(mode, "wal") {
+		t.Fatalf("journal_mode = %q", mode)
+	}
+	cols, err := tableCols(db, "sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"id", "sid", "machine", "harness", "native_id", "title", "cwd", "model",
+		"started_at", "ended_at", "n_msg", "src_path", "src_mtime", "src_size"}
+	if strings.Join(cols, ",") != strings.Join(want, ",") {
+		t.Fatalf("sessions cols = %v", cols)
+	}
+	var tok string
+	if err := db.QueryRow("SELECT sql FROM sqlite_master WHERE name='events_fts'").Scan(&tok); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(tok, "trigram") || !strings.Contains(tok, "content_rowid='rowid'") {
+		t.Fatalf("events_fts ddl = %q", tok)
+	}
+}
+
+// tableCols 返回表的列名顺序。
+func tableCols(db *sql.DB, tbl string) ([]string, error) {
+	rows, err := db.Query("SELECT name FROM pragma_table_info(?)", tbl)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
