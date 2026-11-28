@@ -11,8 +11,8 @@ LOG=$EVD/02-accept.txt
 say() { echo "### $*" | tee -a "$LOG"; }
 run() { echo "\$ $*" | tee -a "$LOG"; "$@" 2>&1 | tee -a "$LOG"; echo "exit=${PIPESTATUS[0]}" | tee -a "$LOG"; }
 
-rm -rf /tmp/rt6 /tmp/wt6 /tmp/rt6x /tmp/wt6x /tmp/rt6y /tmp/wt6y
-mkdir -p /tmp/rt6 /tmp/wt6 /tmp/rt6x /tmp/wt6x /tmp/rt6y /tmp/wt6y
+rm -rf /tmp/rt6 /tmp/wt6 /tmp/rt6x /tmp/wt6x /tmp/rt6y /tmp/wt6y /tmp/rt6e /tmp/wt6e
+mkdir -p /tmp/rt6 /tmp/wt6 /tmp/rt6x /tmp/wt6x /tmp/rt6y /tmp/wt6y /tmp/rt6e /tmp/wt6e
 
 cd /tmp/rt6 && git init -q && git config user.email a@b && git config user.name t
 echo "line1" > f.txt && git add . && git commit -qm init
@@ -102,6 +102,8 @@ with open('big.txt','w') as f:
 export WEAVE_DATA=/tmp/wt6x
 cd /home/wxb24/code/weave
 run $BIN review open --repo /tmp/rt6x --range HEAD..WORKTREE
-run $BIN review open --repo /tmp/rt6x --range HEAD..WORKTREE --json
+$BIN review open --repo /tmp/rt6x --range HEAD..WORKTREE --json |
+  python3 -c 'import sys,json;d=json.load(sys.stdin)["diff"];print(json.dumps({"files":d["files"],"bytes":d["bytes"],"patch_len":len(d["patch"]),"truncated":d["truncated"]},ensure_ascii=False))' |
+  { echo "\$ $BIN review open ... --json | 只取截断相关字段"; cat; } | tee -a "$LOG"
 
 echo "=== done: 转录 $LOG ==="
