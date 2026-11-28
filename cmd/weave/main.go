@@ -152,8 +152,8 @@ func cmdSearch(args []string) error {
 		return nil
 	}
 	for i, h := range hits {
-		fmt.Printf("[%d] id=%d:%d  %s  %s/%s  %s/%s\n", i+1, h.SID, h.Seq,
-			weave.FormatTS(h.TS), h.Machine, h.Harness, h.Role, h.Kind)
+		fmt.Printf("[%d] id=%d:%d  machine=%s harness=%s  %s  %s/%s\n", i+1, h.SID, h.Seq,
+			h.Machine, h.Harness, weave.FormatTS(h.TS), h.Role, h.Kind)
 		fmt.Printf("    %s\n", weave.Snippet(h.Text, q, 110))
 	}
 	fmt.Printf("\n%d hits  (db=%s)\n", len(hits), weave.DBPath())
