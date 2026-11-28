@@ -11,20 +11,47 @@ import (
 	"strings"
 )
 
-// Source 描述一种 harness 的会话目录与解析器。
+// Source 描述一种 harness 的会话根目录与解析器。
+// Root 相对 $HOME，其下递归匹配 *.jsonl：harness 的会话层级并不统一，
+// omp/pi 会有 sessions/<dir>/<session-id>/*.jsonl 这类深一层结构，
+// 只按固定层数的 glob 匹配会漏采。
 type Source struct {
 	Harness string
-	Glob    string // 相对 $HOME 的路径模式，支持 *
+	Root    string // 相对 $HOME 的目录，递归扫描
 	Adapter Adapter
 }
 
 // Sources 是本次支持的 5 种 harness。
 var Sources = []Source{
-	{"claude", ".claude/projects/*/*.jsonl", adClaude},
-	{"codex", ".codex/sessions/*/*/*/*.jsonl", adCodex},
-	{"hermes", ".hermes/sessions/*.jsonl", adHermes},
-	{"omp", ".omp/agent/sessions/*/*.jsonl", adGeneric},
-	{"pi", ".pi/agent/sessions/*/*.jsonl", adGeneric},
+	{"claude", ".claude/projects", adClaude},
+	{"codex", ".codex/sessions", adCodex},
+	{"hermes", ".hermes/sessions", adHermes},
+	{"omp", ".omp/agent/sessions", adGeneric},
+	{"pi", ".pi/agent/sessions", adGeneric},
+}
+
+// SourcePaths 返回某个 harness 根目录下递归找到的全部 .jsonl，按路径排序。
+// root 不存在或不可读时返回空集：本机没装某个 harness 是常态，不算错误。
+func SourcePaths(root string) []string {
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".jsonl") {
+			return nil
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			return nil // 不跟符号链接，避免环
+		}
+		out = append(out, p)
+		return nil
+	})
+	if err != nil {
+		return out
+	}
+	sort.Strings(out)
+	return out
 }
 
 // Job 是一个待索引的会话文件。
@@ -43,12 +70,7 @@ func Jobs(home string) ([]Job, error) {
 	var jobs []Job
 	me := MachineID()
 	for _, s := range Sources {
-		paths, err := filepath.Glob(filepath.Join(home, s.Glob))
-		if err != nil {
-			return nil, err
-		}
-		sort.Strings(paths)
-		for _, p := range paths {
+		for _, p := range SourcePaths(filepath.Join(home, s.Root)) {
 			jobs = append(jobs, Job{Machine: me, Harness: s.Harness, Path: p, Adapter: s.Adapter})
 		}
 	}

@@ -403,3 +403,86 @@ func TestEdgeRegistersAndAnswersPing(t *testing.T) {
 		t.Fatalf("退出后会话数变了: %v", m)
 	}
 }
+
+// TestScanEdgeRecursesIntoNestedSessionDirs 校验 omp/pi 的
+// sessions/<dir>/<session-id>/*.jsonl 这类深一层结构也被采到。
+func TestScanEdgeRecursesIntoNestedSessionDirs(t *testing.T) {
+	home := t.TempDir()
+	deep := filepath.Join(home, ".omp", "agent", "sessions", "-code-proj",
+		"2026-09-05T13-45-28-418Z_01a071d1", "")
+	deeper := filepath.Join(home, ".pi", "agent", "sessions", "--proj--",
+		"2026-10-01T00-00-00-000Z_aaa", "nested")
+	for _, d := range []string{deep, deeper} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(deep, "Agp9Research.jsonl"))
+	writeFile(t, filepath.Join(deep, "SshlibResearch.jsonl"))
+	writeFile(t, filepath.Join(deeper, "inner.jsonl"))
+	// 浅层结构仍要采到。
+	shallow := filepath.Join(home, ".pi", "agent", "sessions", "--proj--")
+	writeFile(t, filepath.Join(shallow, "shallow.jsonl"))
+	// 归档区不是本机会话，必须排除。
+	archive := filepath.Join(home, rawRootRel, "m2", "pi")
+	if err := os.MkdirAll(archive, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(archive, "archived.jsonl"))
+
+	files, err := ScanEdge(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range files {
+		got[filepath.Base(f.Path)] = f.Harness
+	}
+	want := map[string]string{
+		"Agp9Research.jsonl":   "omp",
+		"SshlibResearch.jsonl": "omp",
+		"inner.jsonl":          "pi",
+		"shallow.jsonl":        "pi",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("采到 %d 个文件 %v, 期望 %d 个", len(got), got, len(want))
+	}
+	for name, h := range want {
+		if got[name] != h {
+			t.Fatalf("%s 的 harness = %q, 期望 %q（全部: %v）", name, got[name], h, got)
+		}
+	}
+}
+
+// TestJobsRecursesIntoNestedSessionDirs 校验 index 侧的枚举与 edge 一致。
+func TestJobsRecursesIntoNestedSessionDirs(t *testing.T) {
+	home := t.TempDir()
+	deep := filepath.Join(home, ".omp", "agent", "sessions", "-code-proj", "2026-09-05T13_01a0")
+	if err := os.MkdirAll(deep, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(deep, "deep.jsonl"))
+	writeFile(t, filepath.Join(home, ".omp", "agent", "sessions", "-code-proj", "flat.jsonl"))
+
+	jobs, err := Jobs(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var omp int
+	for _, j := range jobs {
+		if j.Harness == "omp" {
+			omp++
+		}
+	}
+	if omp != 2 {
+		t.Fatalf("omp 采到 %d 个文件, 期望 2 个（%+v）", omp, jobs)
+	}
+}
+
+// writeFile 写一个最小的 pi 会话文件。
+func writeFile(t *testing.T, p string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(piBlockA), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

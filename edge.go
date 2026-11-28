@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -47,17 +46,13 @@ type EdgeFile struct {
 }
 
 // ScanEdge 枚举 $HOME 下 5 种 harness 的会话文件，按路径排序。
+// 每个源递归扫描：omp/pi 的 sessions/<dir>/<session-id>/*.jsonl 这类深一层结构也要采到。
 // <home>/.weave/raw 是 hub 的归档区，不是本机会话，扫到就要排除。
 func ScanEdge(home string) ([]EdgeFile, error) {
 	raw := filepath.Join(home, rawRootRel) + string(os.PathSeparator)
 	var out []EdgeFile
 	for _, s := range Sources {
-		paths, err := filepath.Glob(filepath.Join(home, s.Glob))
-		if err != nil {
-			return nil, err
-		}
-		sort.Strings(paths)
-		for _, p := range paths {
+		for _, p := range SourcePaths(filepath.Join(home, s.Root)) {
 			if strings.HasPrefix(p, raw) {
 				continue
 			}

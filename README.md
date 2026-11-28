@@ -40,13 +40,16 @@ go build -o weave ./cmd/weave
 
 ## harness 目录
 
-| harness | 目录 |
+每个 harness 一个根目录，其下递归匹配 `*.jsonl`（harness 的会话层级并不统一，
+比如 omp/pi 会有 `sessions/<dir>/<session-id>/*.jsonl` 这种深一层结构）：
+
+| harness | 根目录 |
 | --- | --- |
-| claude | `~/.claude/projects/*/*.jsonl` |
-| codex | `~/.codex/sessions/*/*/*/*.jsonl` |
-| hermes | `~/.hermes/sessions/*.jsonl` |
-| omp | `~/.omp/agent/sessions/*/*.jsonl` |
-| pi | `~/.pi/agent/sessions/*/*.jsonl` |
+| claude | `~/.claude/projects` |
+| codex | `~/.codex/sessions` |
+| hermes | `~/.hermes/sessions` |
+| omp | `~/.omp/agent/sessions` |
+| pi | `~/.pi/agent/sessions` |
 
 另可放跨机归档：`~/.weave/raw/<machine>/<harness>/**.jsonl`。
 
