@@ -1,10 +1,10 @@
 #!/bin/bash
 # 复现 t-08 验收：weave send 两类消息 → /inbox 分组 → 回复 → 标记已读。
 # 第三段专测「WEAVE_DATA 下 send 与 serve 必须同库」——serve 曾经只认 --data。
-# 用法：scripts/t08-accept.sh   （需先在仓库根目录 go build -o /tmp/weave-bin-t08 ./cmd/weave）
+# 用法：scripts/t08-accept.sh   （先在仓库根目录 go build -o weave ./cmd/weave）
 set -u
 
-BIN=${WEAVE_BIN:-/tmp/weave-bin-t08}
+BIN=${WEAVE_BIN:-./weave}
 EVD=${EVD:-/home/wxb24/tickets/t-08/evidence}
 BASE=${BASE:-http://127.0.0.1:18100}
 LOG=$EVD/02-accept.txt
@@ -25,6 +25,14 @@ cnt() {
 }
 
 cd /home/wxb24/code/weave
+
+# 二进制必须先包含本票功能：旧 ./weave 没有 send 子命令，会静默走 usage，
+# 打印出的「库文件:」是 usage 尾行、并非真实写入位置，不校验就会误判。
+if ! "$BIN" 2>&1 | grep -q 'weave send'; then
+  echo "FATAL: $BIN 不含 weave send，先跑 go build -o weave ./cmd/weave" | tee -a "$LOG"
+  exit 1
+fi
+BIN=$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")
 
 say "1. 造两条消息：默认 note + --action（--data 形式）"
 rm -rf /tmp/wt8

@@ -2,7 +2,11 @@ package main
 
 import (
 	"flag"
+	"os"
+	"path/filepath"
 	"testing"
+
+	"github.com/wxb24/weave"
 )
 
 // TestParseRef 校验 <id>:<seq> 解析。
@@ -58,5 +62,45 @@ func TestShortDate(t *testing.T) {
 	}
 	if got := shortDate(""); got != "" {
 		t.Fatalf("shortDate empty = %q", got)
+	}
+}
+
+// TestDataDirSharedByAll 校验 send/msg/serve 用的是同一个归一结果，
+// 优先级 --data > WEAVE_DATA > $HOME/.weave。t-08 复验回归。
+func TestDataDirSharedByAll(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("WEAVE_DB", "")
+	t.Setenv("WEAVE_DATA", "/tmp/wx9")
+	if got, want := weave.DbPath(dataFlag("")), "/tmp/wx9/weave.db"; got != want {
+		t.Fatalf("WEAVE_DATA 下库路径 = %q，想要 %q", got, want)
+	}
+	if got, want := weave.DbPath(dataFlag("/tmp/flag")), "/tmp/flag/weave.db"; got != want {
+		t.Fatalf("--data 应优先，得到 %q，想要 %q", got, want)
+	}
+	t.Setenv("WEAVE_DATA", "")
+	if got, want := weave.DbPath(dataFlag("")), filepath.Join(home, ".weave", "weave.db"); got != want {
+		t.Fatalf("缺省库路径 = %q，想要 %q", got, want)
+	}
+}
+
+// TestSendPrintsDBPath 校验 send 打印的「库文件:」行能自证用了哪个库。
+func TestSendPrintsDBPath(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WEAVE_DATA", dir)
+	t.Setenv("WEAVE_DB", "")
+	st, used, closer, err := openMessages(dataFlag(""), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closer()
+	if used != filepath.Join(dir, "weave.db") {
+		t.Fatalf("send 用的库 = %q，不在 WEAVE_DATA 下", used)
+	}
+	if _, err := st.Send(weave.Message{Body: "自证库路径"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(used); err != nil {
+		t.Fatalf("库文件没落到 %q: %v", used, err)
 	}
 }

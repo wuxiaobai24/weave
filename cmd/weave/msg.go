@@ -9,21 +9,22 @@ import (
 	"github.com/wxb24/weave"
 )
 
-// openMessages 打开库并构造 MessageStore。data 已经过 DataDir 归一。
+// openMessages 打开库并构造 MessageStore，同时返回实际用的库路径。
+// data 已经过 dataFlag 归一（--data > WEAVE_DATA > $HOME/.weave）。
 // sender 取 WEAVE_SENDER，缺省 agent:<machine>。
-func openMessages(data, dbPath string) (*weave.MessageStore, func(), error) {
+func openMessages(data, dbPath string) (*weave.MessageStore, string, func(), error) {
 	if dbPath == "" {
 		dbPath = weave.DbPath(data)
 	}
 	db, err := weave.Open(dbPath)
 	if err != nil {
-		return nil, nil, err
+		return nil, "", nil, err
 	}
 	sender := os.Getenv("WEAVE_SENDER")
 	if sender == "" {
 		sender = "agent:" + weave.MachineID()
 	}
-	return &weave.MessageStore{DB: db, Author: sender}, func() { db.Close() }, nil
+	return &weave.MessageStore{DB: db, Author: sender}, dbPath, func() { db.Close() }, nil
 }
 
 // cmdSend 是 `weave send "<body>"`：agent 往人的收件箱投一条消息。
@@ -45,7 +46,7 @@ func cmdSend(args []string) error {
 	if *action {
 		kind = weave.KindAction
 	}
-	st, closer, err := openMessages(dataFlag(*data), *dbPath)
+	st, used, closer, err := openMessages(dataFlag(*data), *dbPath)
 	if err != nil {
 		return err
 	}
@@ -59,6 +60,7 @@ func cmdSend(args []string) error {
 	if *asJSON {
 		return encodeJSON(m)
 	}
+	fmt.Printf("库文件: %s\n", used)
 	fmt.Printf("sent %d  kind=%s  %s\n", m.ID, m.Kind, m.CreatedAt)
 	if m.RefPage != "" {
 		fmt.Printf("page=%s\n", m.RefPage)
@@ -95,7 +97,7 @@ func msgLs(args []string) error {
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
-	st, closer, err := openMessages(dataFlag(*data), *dbPath)
+	st, used, closer, err := openMessages(dataFlag(*data), *dbPath)
 	if err != nil {
 		return err
 	}
@@ -108,7 +110,7 @@ func msgLs(args []string) error {
 		return encodeJSON(items)
 	}
 	if len(items) == 0 {
-		fmt.Println("没有消息")
+		fmt.Printf("没有消息\n库文件: %s\n", used)
 		return nil
 	}
 	for _, m := range items {
@@ -142,7 +144,7 @@ func msgRead(args []string) error {
 	if err != nil || id <= 0 {
 		return fmt.Errorf("id 必须是正整数: %q", fs.Arg(0))
 	}
-	st, closer, err := openMessages(dataFlag(*data), *dbPath)
+	st, used, closer, err := openMessages(dataFlag(*data), *dbPath)
 	if err != nil {
 		return err
 	}
@@ -150,6 +152,6 @@ func msgRead(args []string) error {
 	if err := st.Read(id); err != nil {
 		return err
 	}
-	fmt.Printf("read %d\n", id)
+	fmt.Printf("read %d  库文件: %s\n", id, used)
 	return nil
 }
