@@ -14,6 +14,13 @@ go build -o weave ./cmd/weave
 ./weave show <id>:<seq> [--radius 3]
 ./weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]
 ./weave edge  --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]
+
+./weave wiki read <path> [--section <h2>] [--json]
+./weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent] [--force]
+./weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]
+./weave wiki links <path> [--json]
+./weave wiki ls [--prefix topics/] [--json]
+./weave wiki rebuild
 ```
 
 `serve` 与 `edge` 组成采集链路：hub 收 `POST /v1/ingest` 的文件块落到 `<data>/raw/<machine>/<harness>/`
@@ -21,11 +28,11 @@ go build -o weave ./cmd/weave
 里记的 `(inode, size, offset)` 上传增量。验收脚本见 `scripts/t03-accept.sh`。
 
 库文件默认 `/home/wxb24/.weave/weave.db`（WAL），可用 `WEAVE_DB` 覆盖；机器标识默认取主机名，
-可用 `WEAVE_MACHINE` 覆盖。
+可用 `WEAVE_MACHINE` 覆盖。wiki 目录由 `WEAVE_DATA` 或 `--data` 定到 `<data>/wiki`，缺省 `$HOME/.weave/wiki`。
 
 ## 数据模型
 
-`store.go` 的 `DDL` 定义三张表：`sessions` 存会话（对外整数 `id`，内部键 `sid=machine:harness:native_id`），
+`store.go` 的 `DDL` 定义索引层三张表：`sessions` 存会话（对外整数 `id`，内部键 `sid=machine:harness:native_id`），
 `events` 存事件（`PRIMARY KEY(sid, seq)`，`line` 是原始 JSONL 行号），`events_fts` 是
 `content='events'` 的外部内容 FTS5 表，`tokenize='trigram'`。
 
@@ -55,6 +62,24 @@ go build -o weave ./cmd/weave
 
 omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按参考实现压平成一条 `kind=message`
 事件（`toolResult` 角色经 `roleMap` 归一成 `tool/tool_result`）。
+
+## wiki
+
+`<data>/wiki` 是一份 git 仓库，页面正文的唯一真相；`pages` / `wiki_links` / `pages_fts` 三张表是派生缓存，
+`weave wiki rebuild` 能从目录完整重建（`wiki.go` 的 `Wiki.Rebuild`）。
+
+写入语义：
+
+- `hash = sha256(正文)`；给了 `--base-hash` 且与磁盘不符时返回冲突，stderr 打印 `current_hash` 与 `changed_by`。
+- 落盘后 `git add <path> && git commit`，author 是 `weave:human`（CLI）或 `weave:agent`（`--agent`）。
+- `[[target]]` / `[[target|alias]]` / `![[target]]` 解析成 `wiki_links` 边，`target` 去前导 `/` 并补 `.md`；
+  目标不存在时仍然记边，查询时标 `broken`。代码围栏与行内代码里的方括号不算链接。
+- `<!-- weave:sources 44:120-160,51:88 -->` 存进 `pages.sources_json`，每个 `sid:seq` 都对着 `events`
+  校验，不存在的标 `broken-source`。`--sources` 会把条目并进正文顶部的同一份声明。
+
+分区规则：页面里成对的 `<!-- weave:auto:start -->` / `<!-- weave:auto:end -->` 之间是 agent 可重写的区段。
+两侧都有标记时只替换标记之间的内容；没有标记的页面被 `--agent` 覆写会被拒（`human region protected`），
+必须显式 `--force`。`--agent` 的 `patch` 目标落在标记之外同样被拒。
 
 ## HTTP API
 
@@ -87,6 +112,8 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 | `GET /sessions` | 会话列表，支持 `machine` `harness` `since` `limit` `offset` |
 | `GET /s/{id}` | 会话详情：元信息 + 摘要 + 消息流，支持 `limit` `offset` |
 | `GET /search` | 搜索结果页，`q` 必填，服务端把命中词包成 `<mark>` |
+| `GET /wiki` | 页面树（按目录分组）+ 最近修改 |
+| `GET /wiki/{path}` | 渲染正文（goldmark + GFM），右侧反链、出链与 sources 列表 |
 | `GET /login` | token 表单，提交后写 `weave_token` cookie |
 
 页面鉴权依次接受 `Authorization: Bearer <token>`、`weave_token` cookie，都无效则 302 到
@@ -95,6 +122,9 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 
 tool 类消息（`tool_call` / `tool_result`）默认收进 `<details>`，summary 是「✓ 输出 · 首行 · N 行」
 这类一行摘要；正文超过 40 行同样折叠剩余行；`reasoning` 用灰色斜体。412px 宽下无横向滚动。
+
+wiki 正文里的 `[[target|alias]]` 渲染成 `<a href="/wiki/target">alias</a>`，sources 的 `44:120` 链接到
+`/s/44#m120`；反链区块列出所有 `wiki_links.to_path` 等于当前页的 `from_path`。
 
 ### 采集链路的不变量
 

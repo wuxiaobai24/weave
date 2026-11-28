@@ -31,6 +31,8 @@ func main() {
 		err = cmdServe(args)
 	case "edge":
 		err = cmdEdge(args)
+	case "wiki":
+		err = cmdWiki(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -54,6 +56,12 @@ func usage() {
   weave show <id>:<seq> [--radius 3]
   weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]
   weave edge  --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]
+  weave wiki read <path> [--section <h2>] [--json]
+  weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent]
+  weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]
+  weave wiki links <path>
+  weave wiki ls [--prefix topics/] [--json]
+  weave wiki rebuild
 
 库文件: `+weave.DBPath()+`
 `)

@@ -31,6 +31,25 @@ CREATE TABLE IF NOT EXISTS events(
 CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
   text, content='events', content_rowid='rowid', tokenize='trigram');
 
+CREATE TABLE IF NOT EXISTS pages(
+  path TEXT PRIMARY KEY,
+  hash TEXT,
+  title TEXT,
+  status TEXT DEFAULT 'published',
+  updated_at TEXT, updated_by TEXT,
+  sources_json TEXT,
+  broken_json TEXT);
+
+CREATE TABLE IF NOT EXISTS wiki_links(
+  from_path TEXT, to_path TEXT, anchor_text TEXT,
+  kind TEXT DEFAULT 'explicit',
+  PRIMARY KEY(from_path, to_path, anchor_text));
+
+CREATE INDEX IF NOT EXISTS idx_links_to ON wiki_links(to_path);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(
+  path, title, body, tokenize='trigram');
+
 CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(machine, harness);
 CREATE INDEX IF NOT EXISTS idx_sessions_path ON sessions(src_path);
 `

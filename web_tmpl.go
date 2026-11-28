@@ -120,6 +120,27 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 }
 .pager{display:flex;gap:12px;justify-content:space-between;margin:16px 0}
 .pager .muted{color:var(--dim)}
+.md{overflow-wrap:anywhere}
+.md h1,.md h2,.md h3{color:var(--ink);letter-spacing:normal;margin:18px 0 8px}
+.md h1{font-size:18px}
+.md h2{font-size:15px}
+.md h3{font-size:14px}
+.md p,.md li{margin:8px 0}
+.md ul,.md ol{margin:8px 0;padding-left:22px}
+.md code{background:#0d1117;border:1px solid var(--line);border-radius:4px;padding:0 4px;font:inherit}
+.md pre{background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;margin:10px 0}
+.md pre code{border:0;padding:0}
+.md blockquote{margin:10px 0;padding:2px 12px;border-left:3px solid var(--line);color:var(--dim)}
+.md table{border-collapse:collapse;margin:10px 0;display:block;overflow-x:auto}
+.md th,.md td{border:1px solid var(--line);padding:4px 8px}
+.md a.wikilink{color:var(--accent)}
+.md a.broken{color:#fca5a5;border-bottom:1px dashed #fca5a5}
+.wiki{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;align-items:start}
+.wiki .side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.wiki .side .box{margin:0}
+.wiki .side ul{list-style:none;margin:0;padding:0}
+.wiki .side li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;align-items:start}
 .empty{color:var(--dim);padding:20px 12px;border:1px dashed var(--line);border-radius:8px}
 .login{max-width:360px;margin:60px auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px}
 .login input{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#0d1117;color:var(--ink);font:inherit;margin:8px 0}
@@ -127,7 +148,9 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .err{color:#fca5a5;margin:8px 0 0;font-size:13px}
 @media (max-width:760px){
   .layout{grid-template-columns:minmax(0,1fr);padding:12px}
+  .wrap,.wiki{grid-template-columns:minmax(0,1fr)}
   aside{display:none}
+  .wiki .side{display:none}
   .row{grid-template-columns:max-content minmax(0,1fr);gap:4px 8px}
   .row .right{grid-column:2;text-align:left}
   .top{padding:8px 12px;gap:8px}
@@ -152,7 +175,7 @@ const shellTmpl = `<!DOCTYPE html>
     <input type="search" name="q" placeholder="搜索全部会话" value="{{.Query}}" aria-label="搜索">
     <button type="submit">搜索</button>
   </form>
-  <nav><a href="/">时间线</a><a href="/sessions">会话</a></nav>
+  <nav><a href="/">时间线</a><a href="/sessions">会话</a><a href="/wiki">wiki</a></nav>
 </header>
 <div class="layout">
   <main>
@@ -279,6 +302,63 @@ const searchTmpl = `{{define "body"}}
 </div>
 {{end}}`
 
+// wikiIndexTmpl 是 /wiki 的正文：按目录分组的页面树 + 最近修改。
+const wikiIndexTmpl = `{{define "body"}}
+<div class="wrap">
+<div>
+<h1>wiki <span class="n">共 {{.Total}} 页</span></h1>
+{{range .Groups}}<section class="grp">
+  <h3>{{.Dir}}</h3>
+{{range .Pages}}  <div class="sess row">
+    <div class="t">{{.Updated}}</div>
+    <div class="title"><a href="/wiki/{{.Path}}">{{.Title}}</a>
+      <div class="sub">{{.Path}}</div></div>
+    <div class="right">{{.Status}}</div>
+  </div>
+{{end}}</section>
+{{else}}<p class="empty">wiki 还是空的。用 <code>weave wiki write</code> 写第一页。</p>
+{{end}}
+</div>
+<div class="side">
+  <section class="box"><h2>最近修改</h2>
+  <ul>
+{{range .Recent}}    <li><a href="/wiki/{{.Path}}">{{.Title}}</a><div class="n">{{.Updated}}</div></li>
+{{else}}    <li class="n">暂无</li>
+{{end}}  </ul></section>
+</div>
+</div>
+{{end}}`
+
+// wikiPageTmpl 是 /wiki/{path} 的正文：渲染后的 markdown + 反链 + sources。
+const wikiPageTmpl = `{{define "body"}}
+<div class="wiki">
+<div>
+<h1>{{.Title}}</h1>
+<p class="muted"><span class="tag p">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
+<article class="box md">{{.Body}}</article>
+</div>
+<div class="side">
+  <section class="box"><h2>反链 backlinks</h2>
+  <ul>
+{{range .Backlinks}}    <li><a href="/wiki/{{.Path}}">{{.Path}}</a>{{if .Anchor}}<div class="n">«{{.Anchor}}»</div>{{end}}</li>
+{{else}}    <li class="n">还没有页面引用它。</li>
+{{end}}  </ul></section>
+  <section class="box"><h2>出链</h2>
+  <ul>
+{{range .Links}}    <li>{{if .Broken}}<a class="broken" href="/wiki/{{.Path}}">{{.Path}}</a> <span class="n">broken</span>{{else}}<a href="/wiki/{{.Path}}">{{.Path}}</a>{{end}}</li>
+{{else}}    <li class="n">没有出链。</li>
+{{end}}  </ul></section>
+  <section class="box"><h2>sources</h2>
+  <ul>
+{{range .Sources}}    <li><a href="/s/{{.SID}}">{{.Ref}}</a>{{if .Broken}} <span class="n">broken-source</span>{{end}}</li>
+{{else}}    <li class="n">没有标注来源。</li>
+{{end}}  </ul></section>
+  <section class="box"><h2>版本</h2>
+  <ul><li class="n">hash {{.Hash}}</li></ul></section>
+</div>
+</div>
+{{end}}`
+
 // loginTmpl 是登录页面，整页独立，不带侧栏数据。
 const loginTmpl = `<!DOCTYPE html>
 <html lang="zh">
@@ -315,10 +395,12 @@ func mustTmpl(body string) *template.Template {
 }
 
 var (
-	webTmplTimeline = mustTmpl(timelineTmpl)
-	webTmplSessions = mustTmpl(sessionsTmpl)
-	webTmplSession  = mustTmpl(sessionTmpl)
-	webTmplSearch   = mustTmpl(searchTmpl)
-	webTmplError    = mustTmpl(errTmpl)
-	webTmplLogin    = template.Must(template.New("login").Parse(loginTmpl))
+	webTmplTimeline  = mustTmpl(timelineTmpl)
+	webTmplSessions  = mustTmpl(sessionsTmpl)
+	webTmplSession   = mustTmpl(sessionTmpl)
+	webTmplSearch    = mustTmpl(searchTmpl)
+	webTmplError     = mustTmpl(errTmpl)
+	webTmplWikiIndex = mustTmpl(wikiIndexTmpl)
+	webTmplWikiPage  = mustTmpl(wikiPageTmpl)
+	webTmplLogin     = template.Must(template.New("login").Parse(loginTmpl))
 )

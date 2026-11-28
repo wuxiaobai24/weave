@@ -1,0 +1,142 @@
+package weave
+
+import (
+	"bytes"
+	"html"
+	"html/template"
+	"regexp"
+	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+)
+
+// markdown 是 wiki 正文的渲染器：GFM + 自定义 [[双向链接]] 行内解析。
+var markdown = goldmark.New(goldmark.WithExtensions(extension.GFM))
+
+var wikiTokenRe = regexp.MustCompile(`\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]`)
+
+// renderWiki 把正文渲染成 HTML：先转成标准 markdown 链接再交给 goldmark。
+func renderWiki(body string) template.HTML {
+	src := replaceWikiLinks(body)
+	var buf bytes.Buffer
+	if err := markdown.Convert([]byte(src), &buf); err != nil {
+		return template.HTML("<pre>" + html.EscapeString(body) + "</pre>")
+	}
+	return template.HTML(buf.String())
+}
+
+// replaceWikiLinks 把 [[target|alias]] 换成 [alias](/wiki/target)。
+// 跳过代码围栏与行内代码，避免把示例里的方括号渲染成链接。
+func replaceWikiLinks(body string) string {
+	lines := strings.Split(body, "\n")
+	fence := ""
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:3]
+			continue
+		}
+		lines[i] = wikiLinkReplaceLine(line)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// wikiLinkReplaceLine 处理单行：行内代码段内不动，其余位置替换成 markdown 链接。
+func wikiLinkReplaceLine(line string) string {
+	var b strings.Builder
+	for {
+		i := strings.IndexByte(line, '`')
+		if i < 0 {
+			b.WriteString(linkOut(line))
+			return b.String()
+		}
+		j := strings.IndexByte(line[i+1:], '`')
+		if j < 0 {
+			b.WriteString(linkOut(line))
+			return b.String()
+		}
+		b.WriteString(linkOut(line[:i]))
+		b.WriteString(line[i : i+1+j+1])
+		line = line[i+1+j+1:]
+	}
+}
+
+func linkOut(s string) string {
+	return wikiTokenRe.ReplaceAllStringFunc(s, func(m string) string {
+		sub := wikiTokenRe.FindStringSubmatch(m)
+		target := strings.TrimSpace(sub[1])
+		alias := target
+		if len(sub) > 2 && strings.TrimSpace(sub[2]) != "" {
+			alias = strings.TrimSpace(sub[2])
+		}
+		np, err := NormalizePath(target)
+		if err != nil {
+			return m
+		}
+		return "[" + escapeLinkText(alias) + "](/wiki/" + np + ")"
+	})
+}
+
+// escapeLinkText 防止别名里的方括号与反斜杠破坏 markdown 链接语法。
+func escapeLinkText(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `[`, `\[`, `]`, `\]`).Replace(s)
+}
+
+// pageView 是 wiki 页面模板的一行。
+type wikiPageView struct {
+	Path    string
+	Title   string
+	Status  string
+	Updated string
+}
+
+// wikiIndexPage 是 /wiki 的视图。
+type wikiIndexPage struct {
+	pageCommon
+	Groups   []wikiGroup
+	Recent   []wikiPageView
+	Total    int
+	Prefix   string
+	Selected string
+}
+
+type wikiGroup struct {
+	Dir   string
+	Pages []wikiPageView
+}
+
+// wikiDetailPage 是 /wiki/{path} 的视图。
+type wikiDetailPage struct {
+	pageCommon
+	Path      string
+	Title     string
+	Status    string
+	Body      template.HTML
+	Updated   string
+	UpdatedBy string
+	Hash      string
+	Backlinks []wikiLinkView
+	Links     []wikiLinkView
+	Sources   []wikiSourceView
+}
+
+type wikiLinkView struct {
+	Path   string
+	Anchor string
+	Kind   string
+	Broken bool
+}
+
+type wikiSourceView struct {
+	Ref    string
+	SID    int64
+	Seq    int
+	Broken bool
+}

@@ -95,9 +95,15 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		s.handleWebSessions(ctx, w, r)
 	case r.URL.Path == "/search":
 		s.handleWebSearch(ctx, w, r)
+	case r.URL.Path == wikiURLPrefix:
+		s.handleWikiIndex(ctx, w, r)
 	default:
 		if id, ok := webSessionID(r.URL.Path); ok {
 			s.handleWebSession(ctx, w, r, id)
+			return
+		}
+		if p, ok := wikiPath(r.URL.Path); ok {
+			s.handleWikiPage(ctx, w, r, p)
 			return
 		}
 		s.renderError(ctx, w, http.StatusNotFound, "没有这个页面")
