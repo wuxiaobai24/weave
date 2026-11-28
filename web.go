@@ -48,7 +48,7 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
-		if r.URL.Path != "/login" && !isReviewAction(r.URL.Path) {
+		if r.URL.Path != "/login" && !isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -99,6 +99,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		s.handleWikiIndex(ctx, w, r)
 	case r.URL.Path == "/reviews":
 		s.handleWebReviews(ctx, w, r)
+	case r.URL.Path == inboxURLPrefix || strings.HasPrefix(r.URL.Path, inboxURLPrefix+"/"):
+		s.handleWebInboxAny(ctx, w, r)
 	default:
 		if id, ok := webSessionID(r.URL.Path); ok {
 			s.handleWebSession(ctx, w, r, id)

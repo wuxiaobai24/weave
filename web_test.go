@@ -254,6 +254,7 @@ func TestWebEmbedsNoExternal(t *testing.T) {
 	for name, tmpl := range map[string]*template.Template{
 		"timeline": webTmplTimeline, "sessions": webTmplSessions,
 		"session": webTmplSession, "search": webTmplSearch, "login": webTmplLogin,
+		"inbox": webTmplInbox,
 	} {
 		if strings.Contains(tmpl.Tree.Root.String(), "https://") ||
 			strings.Contains(tmpl.Tree.Root.String(), "http://") {

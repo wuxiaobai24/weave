@@ -163,6 +163,31 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .badge.submitted{color:var(--accent);border-color:#245a52}
 .badge.addressed{color:#4ade80;border-color:#1f5a34}
 .badge.approve{color:#4ade80;border-color:#1f5a34}
+.badge.action{color:#fbbf24;border-color:#70561a;background:#2a2113}
+.badge.note{color:var(--accent);border-color:#245a52}
+.badge.read{color:var(--dim)}
+.inbox{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.inbox li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
+.inbox li.action{border-left-color:#fbbf24}
+.inbox li.note{border-left-color:var(--accent)}
+.inbox .ihead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:12px;color:var(--dim);margin-bottom:6px}
+.inbox .sender{color:var(--ink);font-weight:600}
+.inbox .when{margin-left:auto}
+.inbox .ibody{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.inbox .iref{font-size:12px;color:var(--dim);margin-top:6px;display:flex;gap:12px;flex-wrap:wrap}
+.inbox .ifoot{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-start;margin-top:8px}
+.inbox details.reply{flex:1 1 20em;min-width:0}
+.inbox details.reply>summary{cursor:pointer;color:var(--accent);font-size:12.5px;list-style:none}
+.inbox details.reply>summary::marker{content:""}
+.inbox details.reply>summary::-webkit-details-marker{display:none}
+.inbox details.reply form{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
+.inbox details.reply textarea{flex:1 1 auto;min-width:0;min-height:3em;background:#0b0d11;color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit;padding:5px 7px;resize:vertical}
+.inbox button{padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:#1b2330;color:var(--ink);font:inherit;cursor:pointer;font-size:12.5px}
+.inbox button:hover{border-color:var(--accent);color:var(--accent)}
+.inbox .said{background:#0d1117;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 5px 5px 0;padding:6px 10px;margin-top:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.inbox .said .who{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
+.inbox .said .rbody{white-space:pre-wrap;overflow-wrap:anywhere}
+.badge.approve{color:#4ade80;border-color:#1f5a34}
 .badge.request_changes{color:#fca5a5;border-color:#5a2323}
 .badge.comment{color:#7dd3fc;border-color:#1e4a63}
 .diff{border:1px solid var(--line);border-radius:8px;background:var(--panel);margin-bottom:16px;min-width:0;overflow:hidden}
@@ -241,7 +266,7 @@ const shellTmpl = `<!DOCTYPE html>
     <input type="search" name="q" placeholder="搜索全部会话" value="{{.Query}}" aria-label="搜索">
     <button type="submit">搜索</button>
   </form>
-  <nav><a href="/">时间线</a><a href="/sessions">会话</a><a href="/reviews">review</a><a href="/wiki">wiki</a></nav>
+  <nav><a href="/">时间线</a><a href="/sessions">会话</a><a href="/reviews">review</a><a href="/wiki">wiki</a><a href="/inbox">inbox</a></nav>
 </header>
 <div class="layout">
   <main>
@@ -529,6 +554,56 @@ const reviewTmpl = `{{define "body"}}
 </section>
 {{end}}{{end}}`
 
+// inboxTmpl 是 /inbox 的正文：「需要你」置顶，「通知」其次，已读折叠在页尾。
+const inboxTmpl = `{{define "body"}}
+<h1>inbox</h1>
+{{if .Error}}<p class="empty err" style="color:#fca5a5">{{.Error}}</p>
+{{end}}<h2>需要你 · {{len .Action}}</h2>
+{{if .Action}}<ul class="inbox">
+{{range .Action}}  <li class="action">
+    <div class="ihead"><span class="sender">{{.Sender}}</span><span class="when">{{.When}}</span><span class="badge action">{{.Kind}}</span></div>
+    <div class="ibody">{{.Body}}</div>
+{{if .RefPage}}    <div class="iref"><a href="/wiki/{{.RefPage}}">wiki · {{.RefPage}}</a></div>
+{{end}}{{if .RefSession}}    <div class="iref"><a href="/s/{{.RefSession}}">会话 #{{.RefSession}}</a></div>
+{{end}}    <div class="ifoot">
+      <details class="reply"><summary>回复</summary>
+        <form method="post" action="/inbox/{{.ID}}/reply"><textarea name="reply" required placeholder="回一句"></textarea><button type="submit">发送</button></form>
+      </details>
+      <form method="post" action="/inbox/{{.ID}}/read"><button type="submit">已读</button></form>
+    </div>
+  </li>
+{{end}}</ul>
+{{else}}<p class="empty">没有等你处理的事。agent 发出需要你动手的请求时会出现在这里。</p>
+{{end}}
+<h2>通知 · {{len .Note}}</h2>
+{{if .Note}}<ul class="inbox">
+{{range .Note}}  <li class="note">
+    <div class="ihead"><span class="sender">{{.Sender}}</span><span class="when">{{.When}}</span><span class="badge note">{{.Kind}}</span></div>
+    <div class="ibody">{{.Body}}</div>
+{{if .RefPage}}    <div class="iref"><a href="/wiki/{{.RefPage}}">wiki · {{.RefPage}}</a></div>
+{{end}}{{if .RefSession}}    <div class="iref"><a href="/s/{{.RefSession}}">会话 #{{.RefSession}}</a></div>
+{{end}}    <div class="ifoot">
+      <details class="reply"><summary>回复</summary>
+        <form method="post" action="/inbox/{{.ID}}/reply"><textarea name="reply" required placeholder="回一句"></textarea><button type="submit">发送</button></form>
+      </details>
+      <form method="post" action="/inbox/{{.ID}}/read"><button type="submit">已读</button></form>
+    </div>
+  </li>
+{{end}}</ul>
+{{else}}<p class="empty">没有未读通知。</p>
+{{end}}
+{{if .Read}}<details class="more"><summary>已读 · {{len .Read}}</summary>
+  <ul class="inbox">
+{{range .Read}}    <li>
+      <div class="ihead"><span class="sender">{{.Sender}}</span><span class="when">{{.When}}</span><span class="badge read">{{.Kind}}</span><span class="badge read">已读</span></div>
+{{if .RefPage}}      <div class="iref"><a href="/wiki/{{.RefPage}}">wiki · {{.RefPage}}</a></div>
+{{end}}{{if .RefSession}}      <div class="iref"><a href="/s/{{.RefSession}}">会话 #{{.RefSession}}</a></div>
+{{end}}{{if .Reply}}      <div class="said"><span class="who">human 回复</span><div class="rbody">{{.Reply}}</div></div>
+{{end}}    </li>
+{{end}}  </ul>
+</details>
+{{end}}{{end}}`
+
 // loginTmpl 是登录页面，整页独立，不带侧栏数据。
 const loginTmpl = `<!DOCTYPE html>
 <html lang="zh">
@@ -574,5 +649,6 @@ var (
 	webTmplWikiPage  = mustTmpl(wikiPageTmpl)
 	webTmplReviews   = mustTmpl(reviewsTmpl)
 	webTmplReview    = mustTmpl(reviewTmpl)
+	webTmplInbox     = mustTmpl(inboxTmpl)
 	webTmplLogin     = template.Must(template.New("login").Parse(loginTmpl))
 )

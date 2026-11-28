@@ -35,6 +35,10 @@ func main() {
 		err = cmdWiki(args)
 	case "review":
 		err = cmdReview(args)
+	case "send":
+		err = cmdSend(args)
+	case "msg":
+		err = cmdMsg(args)
 	case "-h", "--help", "help":
 		usage()
 		return
@@ -71,6 +75,9 @@ func usage() {
   weave review submit <id> --verdict request_changes --summary "…"
   weave review reply <id> --comment cid --status resolved --note "已改"
   weave review done <id>
+  weave send "<body>" [--action] [--page <path>] [--session <id>] [--json]
+  weave msg ls [--kind note|action] [--unread] [--limit 50] [--json]
+  weave msg read <id>
 
 库文件: `+weave.DBPath()+`
 `)

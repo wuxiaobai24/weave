@@ -75,6 +75,17 @@ CREATE TABLE IF NOT EXISTS comments(
   status TEXT,
   resolved_at TEXT, resolve_note TEXT);
 
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY,
+  sender TEXT,
+  body TEXT,
+  kind TEXT,
+  ref_page TEXT,
+  ref_session INTEGER,
+  reply TEXT, replied_at TEXT,
+  created_at TEXT, read_at TEXT);
+
+CREATE INDEX IF NOT EXISTS idx_msg_unread ON messages(read_at, created_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(machine, harness);
 CREATE INDEX IF NOT EXISTS idx_sessions_path ON sessions(src_path);
 CREATE INDEX IF NOT EXISTS idx_comments_review ON comments(review_id);
