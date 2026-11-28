@@ -248,3 +248,34 @@ func TestFmtAgo(t *testing.T) {
 		t.Fatalf("过久应退回绝对时间，得到 %q", got)
 	}
 }
+
+// TestInboxSameDBAsSend 复现 t-08 回归：只设 WEAVE_DATA、不给 --data 时，
+// send 写的库必须就是 serve 打开的库，/inbox 要能看到那条消息。
+func TestInboxSameDBAsSend(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WEAVE_DATA", dir)
+	t.Setenv("WEAVE_DB", "")
+
+	db, err := Open(DbPath(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := func() time.Time { return time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC) }
+	if _, err := (&MessageStore{DB: db, Author: "agent:pi@ob", Now: now}).Send(
+		Message{Body: "环境变量这条也要看到", Kind: KindAction}); err != nil {
+		t.Fatal(err)
+	}
+	if DbPath("") != dir+"/weave.db" {
+		t.Fatalf("send 的库不在 WEAVE_DATA 下: %q", DbPath(""))
+	}
+	// serve 走同一份归一结果，读到的是同一张表。
+	srv := &Server{DB: db, Token: "", Data: DataDir(""), Now: now}
+	_, _, body := get(t, srv, "/inbox", nil)
+	if !strings.Contains(body, "环境变量这条也要看到") {
+		t.Fatal("serve 与 send 不是同一个库，/inbox 看不到消息")
+	}
+	if !strings.Contains(body, "需要你 · 1") {
+		t.Fatal("action 消息没进「需要你」组")
+	}
+}

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/wxb24/weave"
@@ -36,14 +35,10 @@ func cmdWiki(args []string) error {
 	return fmt.Errorf("未知的 wiki 子命令 %q", sub)
 }
 
-// openWiki 打开库并定位 <data>/wiki。--data 优先，其次 WEAVE_DATA，最后 $HOME/.weave。
+// openWiki 打开库并定位 <data>/wiki。data 已经过 DataDir 归一。
 func openWiki(data, dbPath string) (*weave.Wiki, func(), error) {
 	if dbPath == "" {
-		if data != "" {
-			dbPath = filepath.Join(data, "weave.db")
-		} else {
-			dbPath = weave.DBPath()
-		}
+		dbPath = weave.DbPath(data)
 	}
 	db, err := weave.Open(dbPath)
 	if err != nil {
@@ -52,13 +47,8 @@ func openWiki(data, dbPath string) (*weave.Wiki, func(), error) {
 	return &weave.Wiki{Dir: weave.WikiDir(data), DB: db}, func() { db.Close() }, nil
 }
 
-// dataFlag 把 --data 与 WEAVE_DATA 归一成一个值。
-func dataFlag(v string) string {
-	if v != "" {
-		return v
-	}
-	return os.Getenv("WEAVE_DATA")
-}
+// dataFlag 把 --data 与 WEAVE_DATA 归一，全部子命令共用同一个解析。
+func dataFlag(v string) string { return weave.DataDir(v) }
 
 func wikiRead(args []string) error {
 	fs := flag.NewFlagSet("wiki read", flag.ExitOnError)

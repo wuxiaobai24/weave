@@ -37,14 +37,11 @@ func cmdReview(args []string) error {
 	return fmt.Errorf("未知的 review 子命令 %q", sub)
 }
 
-// openReview 打开库并构造 ReviewStore。author 取 WEAVE_AUTHOR，缺省 human。
+// openReview 打开库并构造 ReviewStore。data 已经过 DataDir 归一。
+// author 取 WEAVE_AUTHOR，缺省 human。
 func openReview(data, dbPath string) (*weave.ReviewStore, func(), error) {
 	if dbPath == "" {
-		if data != "" {
-			dbPath = filepath.Join(data, "weave.db")
-		} else {
-			dbPath = weave.DBPath()
-		}
+		dbPath = weave.DbPath(data)
 	}
 	db, err := weave.Open(dbPath)
 	if err != nil {
@@ -375,12 +372,9 @@ func encodeJSON(v any) error {
 	return enc.Encode(v)
 }
 
-// dataDir 返回导出的落盘根目录：--data，其次 WEAVE_DATA，最后 $HOME/.weave。
+// dataDir 返回导出的落盘根目录，已经过 DataDir 归一。
 func dataDir(data string) string {
-	if data = dataFlag(data); data != "" {
-		return data
-	}
-	return filepath.Join(homeDir(), ".weave")
+	return dataFlag(data)
 }
 
 func countOpen(cs []weave.Comment) int {

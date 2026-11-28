@@ -4,20 +4,16 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 
 	"github.com/wxb24/weave"
 )
 
-// openMessages 打开库并构造 MessageStore。sender 取 WEAVE_SENDER，缺省 agent:<machine>。
+// openMessages 打开库并构造 MessageStore。data 已经过 DataDir 归一。
+// sender 取 WEAVE_SENDER，缺省 agent:<machine>。
 func openMessages(data, dbPath string) (*weave.MessageStore, func(), error) {
 	if dbPath == "" {
-		if data != "" {
-			dbPath = filepath.Join(data, "weave.db")
-		} else {
-			dbPath = weave.DBPath()
-		}
+		dbPath = weave.DbPath(data)
 	}
 	db, err := weave.Open(dbPath)
 	if err != nil {

@@ -104,6 +104,22 @@ func DBPath() string {
 	return filepath.Join(home, ".weave", "weave.db")
 }
 
+// DataDir 归一数据目录，优先级 --data > WEAVE_DATA > $HOME/.weave。
+// 全部子命令都经由它定位库与 raw/wiki 的落盘根，保证 send / msg / serve 开的是同一个库。
+func DataDir(flagValue string) string {
+	if flagValue != "" {
+		return flagValue
+	}
+	if env := os.Getenv("WEAVE_DATA"); env != "" {
+		return env
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "."
+	}
+	return filepath.Join(home, ".weave")
+}
+
 // MachineID 返回本机标识，可用 WEAVE_MACHINE 覆盖。
 func MachineID() string {
 	if m := os.Getenv("WEAVE_MACHINE"); m != "" {
@@ -116,10 +132,13 @@ func MachineID() string {
 	return h
 }
 
-// DbPath 返回库文件路径，优先 serve/edge 的 --data，其次 WEAVE_DB，最后 $HOME/.weave。
+// DbPath 返回库文件路径：--data 优先，其次 WEAVE_DATA，最后 WEAVE_DB / $HOME/.weave。
 func DbPath(data string) string {
-	if data != "" {
+	if data = strings.TrimSpace(data); data != "" {
 		return filepath.Join(data, "weave.db")
+	}
+	if env := strings.TrimSpace(os.Getenv("WEAVE_DATA")); env != "" {
+		return filepath.Join(env, "weave.db")
 	}
 	return DBPath()
 }

@@ -289,3 +289,37 @@ func tableCols(db *sql.DB, tbl string) ([]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// TestDataDirPriority 校验数据目录归一：--data > WEAVE_DATA > $HOME/.weave。
+// 这条是 t-08 回归：serve 曾经只读 --data，忽略 WEAVE_DATA，与 send 分叉。
+func TestDataDirPriority(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("WEAVE_DATA", "/tmp/from-env")
+	if got := DataDir("/tmp/from-flag"); got != "/tmp/from-flag" {
+		t.Fatalf("--data 应优先，得到 %q", got)
+	}
+	if got := DataDir(""); got != "/tmp/from-env" {
+		t.Fatalf("无 --data 时用 WEAVE_DATA，得到 %q", got)
+	}
+	t.Setenv("WEAVE_DATA", "")
+	if got := DataDir(""); got != filepath.Join(home, ".weave") {
+		t.Fatalf("都缺省时用 ~/.weave，得到 %q", got)
+	}
+}
+
+// TestDbPathFollowsDataDir 校验库路径与 DataDir 同源。
+func TestDbPathFollowsDataDir(t *testing.T) {
+	t.Setenv("WEAVE_DATA", "/tmp/from-env")
+	t.Setenv("WEAVE_DB", "")
+	if got, want := DbPath(""), "/tmp/from-env/weave.db"; got != want {
+		t.Fatalf("DbPath(\"\") = %q，想要 %q", got, want)
+	}
+	if got, want := DbPath("/tmp/from-flag"), "/tmp/from-flag/weave.db"; got != want {
+		t.Fatalf("DbPath(flag) = %q，想要 %q", got, want)
+	}
+	// 环境变量与 flag 同源：serve 与 send 不会各开一个库。
+	if DbPath("") != filepath.Join(DataDir(""), "weave.db") {
+		t.Fatalf("DbPath 与 DataDir 不一致: %q vs %q", DbPath(""), DataDir(""))
+	}
+}

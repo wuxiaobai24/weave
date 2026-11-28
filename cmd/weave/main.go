@@ -88,10 +88,12 @@ func cmdIndex(args []string) error {
 	force := fs.Bool("force", false, "忽略 mtime/size，强制重解析全部文件")
 	harn := fs.String("harness", "", "只索引指定 harness，逗号分隔")
 	mach := fs.String("machine", "", "只索引指定 machine，逗号分隔")
-	if err := fs.Parse(args); err != nil {
+	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
+	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
-	db, err := weave.Open(weave.DBPath())
+	dbPath := weave.DbPath(dataFlag(*data))
+	db, err := weave.Open(dbPath)
 	if err != nil {
 		return err
 	}
@@ -110,7 +112,7 @@ func cmdIndex(args []string) error {
 	}
 	fmt.Printf("scanned=%d reindexed=%d skipped=%d failed=%d +events=%d\n",
 		st.Scanned, st.Indexed, st.Skipped, st.Failed, st.Events)
-	fmt.Printf("db: %d sessions / %d events · %s\n", ss, ev, weave.DBPath())
+	fmt.Printf("db: %d sessions / %d events · %s\n", ss, ev, dbPath)
 	for _, h := range weave.SourceNames() {
 		if n := st.PerHarnes[h]; n > 0 {
 			fmt.Printf("  %s: +%d\n", h, n)
@@ -121,10 +123,11 @@ func cmdIndex(args []string) error {
 
 func cmdStats(args []string) error {
 	fs := flag.NewFlagSet("stats", flag.ExitOnError)
-	if err := fs.Parse(args); err != nil {
+	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
+	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
-	db, err := weave.Open(weave.DBPath())
+	db, err := weave.Open(weave.DbPath(dataFlag(*data)))
 	if err != nil {
 		return err
 	}
@@ -151,6 +154,7 @@ func cmdSearch(args []string) error {
 	harness := fs.String("harness", "", "限定 harness")
 	kind := fs.String("kind", "", "限定 kind")
 	asJSON := fs.Bool("json", false, "输出 JSON 数组")
+	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
@@ -158,7 +162,8 @@ func cmdSearch(args []string) error {
 	if strings.TrimSpace(q) == "" {
 		return fmt.Errorf(`用法: weave search "<query>"`)
 	}
-	db, err := weave.Open(weave.DBPath())
+	dbPath := weave.DbPath(dataFlag(*data))
+	db, err := weave.Open(dbPath)
 	if err != nil {
 		return err
 	}
@@ -186,14 +191,15 @@ func cmdSearch(args []string) error {
 			h.Machine, h.Harness, weave.FormatTS(h.TS), h.Role, h.Kind)
 		fmt.Printf("    %s\n", weave.Snippet(h.Text, q, 110))
 	}
-	fmt.Printf("\n%d hits  (db=%s)\n", len(hits), weave.DBPath())
+	fmt.Printf("\n%d hits  (db=%s)\n", len(hits), dbPath)
 	return nil
 }
 
 func cmdShow(args []string) error {
 	fs := flag.NewFlagSet("show", flag.ExitOnError)
 	radius := fs.Int("radius", 3, "前后各展开多少条")
-	if err := fs.Parse(args); err != nil {
+	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
+	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
@@ -203,7 +209,7 @@ func cmdShow(args []string) error {
 	if err != nil {
 		return err
 	}
-	db, err := weave.Open(weave.DBPath())
+	db, err := weave.Open(weave.DbPath(dataFlag(*data)))
 	if err != nil {
 		return err
 	}
