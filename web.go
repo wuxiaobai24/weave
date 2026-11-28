@@ -28,6 +28,8 @@ const (
 	webTimelineLimit = 300
 	// foldLines 是消息正文超过多少行开始折叠。
 	foldLines = 40
+	// webTitleRunes 是列表与时间线里的标题长度上限。
+	webTitleRunes = 80
 )
 
 // tokenEqual 常数时间比较两个令牌。
@@ -152,19 +154,70 @@ type pageCommon struct {
 	Title  string
 	Query  string
 	Totals string
+	Nav    []navItem
+	Stats  string
 	Side   []machineView
+}
+
+// navItem 是顶栏的一个导航项，On 为真时高亮当前页。
+type navItem struct {
+	Label string
+	Href  string
+	On    bool
+}
+
+// navPrefix 按 URL 前缀依次匹配，决定顶栏哪一项高亮。
+var navPrefix = []struct {
+	Label string
+	Href  string
+	Keys  []string
+}{
+	{"时间线", "/", []string{"/"}},
+	{"会话", "/sessions", []string{"/sessions", "/s/"}},
+	{"review", "/reviews", []string{"/reviews", "/review/"}},
+	{"wiki", "/wiki", []string{"/wiki"}},
+	{"inbox", "/inbox", []string{"/inbox"}},
+}
+
+// navFor 按当前请求路径生成导航项；r 为空时全部不高亮。
+func navFor(r *http.Request) []navItem {
+	path := ""
+	if r != nil {
+		path = r.URL.Path
+	}
+	out := make([]navItem, 0, len(navPrefix))
+	for _, n := range navPrefix {
+		on := false
+		for _, k := range n.Keys {
+			if path == k || (k != "/" && strings.HasPrefix(path, k)) {
+				on = true
+				break
+			}
+		}
+		out = append(out, navItem{Label: n.Label, Href: n.Href, On: on})
+	}
+	return out
 }
 
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
-	c := pageCommon{Title: title, Totals: "weave " + Version, Side: s.machines(ctx)}
+	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r), Side: s.machines(ctx)}
 	if r != nil {
 		c.Query = r.URL.Query().Get("q")
 	}
 	if ev, ss, err := CountContext(ctx, s.DB); err == nil {
 		c.Totals = fmt.Sprintf("%d 会话 · %d 事件 · weave %s", ss, ev, Version)
+		c.Stats = fmt.Sprintf("%d 会话 · %s 事件", ss, fmtCount(ev))
 	}
 	return c
+}
+
+// fmtCount 把大数字缩成 69.7k 这样的短形式，用于顶栏小字。
+func fmtCount(n int) string {
+	if n < 1000 {
+		return strconv.Itoa(n)
+	}
+	return fmt.Sprintf("%.1fk", float64(n)/1000)
 }
 
 // render 输出 html。头已发出后模板报错只能记日志。
@@ -333,7 +386,8 @@ func groupTimeline(items []TimelineItem, all bool) []timelineGroup {
 			curKey = key
 		}
 		out[len(out)-1].Items = append(out[len(out)-1].Items, timelineRow{
-			ID: it.ID, T: clock, Machine: it.Machine, Harness: it.Harness, Title: it.Title, NMsg: it.NMsg,
+			ID: it.ID, T: clock, Machine: it.Machine, Harness: it.Harness,
+			Title: titleShort(it.Title), NMsg: it.NMsg,
 		})
 	}
 	return out
@@ -410,7 +464,7 @@ func (s *Server) handleWebSessions(ctx context.Context, w http.ResponseWriter, r
 	}
 	for _, it := range list {
 		p.Rows = append(p.Rows, sessionRow{ID: it.ID, TS: fmtTS(it.StartedAt), Machine: it.Machine,
-			Harness: it.Harness, Title: it.Title, Model: it.Model, NMsg: it.NMsg})
+			Harness: it.Harness, Title: titleShort(it.Title), Model: it.Model, NMsg: it.NMsg})
 	}
 	p.Prev = pageHref("/sessions", r.URL.Query(), offset-limit, offset > 0)
 	p.Next = pageHref("/sessions", r.URL.Query(), offset+limit, offset+len(list) < total)
@@ -504,6 +558,14 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 	p.Prev = pageHref("/s/"+strconv.FormatInt(id, 10), r.URL.Query(), offset-limit, offset > 0)
 	p.Next = pageHref("/s/"+strconv.FormatInt(id, 10), r.URL.Query(), offset+limit, offset+len(evs) < sess.NMsg)
 	s.render(w, http.StatusOK, webTmplSession, p)
+}
+
+// titleShort 把列表里的标题截到 80 个字符，超出部分用省略号收尾；详情页不受影响。
+func titleShort(s string) string {
+	if len([]rune(s)) <= webTitleRunes {
+		return s
+	}
+	return strings.TrimRight(cutRunes(s, webTitleRunes), " \t") + "…"
 }
 
 // sessionSummary 取首条用户消息做摘要，取不到返回空。

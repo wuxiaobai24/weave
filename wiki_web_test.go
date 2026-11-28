@@ -55,12 +55,20 @@ func TestWikiWebPage(t *testing.T) {
 		t.Fatalf("Content-Type = %q", ct)
 	}
 	for _, want := range []string{
-		"<h1>nginx 502</h1>", "反链 backlinks", "/wiki/topics/nginx-timeouts.md",
+		"<h1>nginx 502</h1>", "被引用 · 1", "/wiki/topics/nginx-timeouts.md",
 		`href="/wiki/topics/nginx-timeouts.md"`, "超时与重试",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("/wiki/topics/nginx-502.md 缺 %q", want)
 		}
+	}
+	// 页面顶部标题与正文首个 h1 重复时，正文那一个不渲染。
+	if n := strings.Count(body, "<h1"); n != 1 {
+		t.Fatalf("页面有 %d 个 h1，应该只有页面标题一个", n)
+	}
+	// 被引用区块在正文之后。
+	if i, j := strings.Index(body, `class="box md"`), strings.Index(body, "被引用 ·"); i < 0 || j < i {
+		t.Fatalf("被引用区块没有排在正文之下: md=%d back=%d", i, j)
 	}
 	if strings.Contains(body, `class="md`+" broken") {
 		t.Fatal("不应把页面渲染失败")
@@ -118,8 +126,48 @@ func TestWikiWebSources(t *testing.T) {
 	if !strings.Contains(body, `href="/s/`+itoa(sid)+`"`) || !strings.Contains(body, ref) {
 		t.Fatalf("sources 未链接到 /s/{id}")
 	}
+	if !strings.Contains(body, "来源会话 · 2") {
+		t.Fatalf("sources 区块没有带条数的标题")
+	}
 	if !strings.Contains(body, "broken-source") {
 		t.Fatalf("缺失来源应标 broken-source")
+	}
+}
+
+// TestWikiWebBacklinksEmpty 校验无被引用时给出灰字提示、标题计数为 0。
+func TestWikiWebBacklinksEmpty(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	if _, err := w.Write(WriteOpts{Path: "topics/lonely.md", Body: "# 孤页\n\n没人引用。\n"}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, body := get(t, srv, "/wiki/topics/lonely.md", nil)
+	if code != 200 {
+		t.Fatalf("GET 孤页 = %d", code)
+	}
+	for _, want := range []string{"被引用 · 0", "暂无页面引用此处"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("孤页缺 %q", want)
+		}
+	}
+}
+
+// TestDropDuplicateH1 校验只去掉与页面标题相同的首个 h1，围栏里的不动。
+func TestDropDuplicateH1(t *testing.T) {
+	body := "# 标题\n\n正文\n\n## 小节\n"
+	if out := string(renderWikiTitle(body, "标题")); strings.Contains(out, "<h1") {
+		t.Fatalf("重复 h1 未去除: %q", out)
+	}
+	if out := string(renderWikiTitle(body, "别的标题")); !strings.Contains(out, "<h1>标题</h1>") {
+		t.Fatalf("标题不同的 h1 不该被去掉: %q", out)
+	}
+	fencedOnly := "```\n# 标题\n```\n\n正文\n"
+	if out := string(renderWikiTitle(fencedOnly, "标题")); !strings.Contains(out, "# 标题") {
+		t.Fatalf("围栏内的 h1 被误删: %q", out)
+	}
+	if out := string(renderWikiTitle("```\n# 标题\n```\n\n# 标题\n", "标题")); strings.Contains(out, "<h1") ||
+		!strings.Contains(out, "# 标题") {
+		t.Fatalf("围栏正文与围栏外的 h1 没分开处理: %q", out)
 	}
 }
 

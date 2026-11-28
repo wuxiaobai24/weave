@@ -9,13 +9,17 @@ const webCSS = `
 :root{
   --bg:#0b0d11; --panel:#141920; --line:#232a35; --ink:#e6e9ef;
   --dim:#8b93a1; --accent:#5eead4; --user:#7dd3fc; --tool:#c4b5fd;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
 }
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--ink)}
 body{
-  font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
+  font:15px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif;
   min-height:100vh;display:flex;flex-direction:column;
 }
+pre,code,.sid,.path,.tx,.hunkhead,.no,.sg{font-family:var(--mono)}
+.msg>pre{font-family:inherit}
+.msg.r-tool>pre,.msg details.tool pre{font-family:var(--mono)}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
 .top{
@@ -34,7 +38,12 @@ a:hover{text-decoration:underline}
   background:#1b2330;color:var(--ink);font:inherit;cursor:pointer;
 }
 .top button:hover{border-color:var(--accent);color:var(--accent)}
-.top nav{display:flex;gap:12px}
+.top nav{display:flex;gap:4px;align-items:center}
+.top nav a{padding:4px 12px;border-radius:999px;border:1px solid transparent;color:var(--dim)}
+.top nav a:hover{background:#1b2330;color:var(--ink);text-decoration:none}
+.top nav a.on{background:var(--accent);border-color:var(--accent);color:#04211d;font-weight:600}
+.top .stats{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
+.n{color:var(--dim)}
 .layout{
   display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;
   width:100%;max-width:1180px;margin:0 auto;padding:16px;align-items:start;
@@ -68,6 +77,11 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
   border-bottom:1px solid rgba(35,42,53,.6);
 }
 .row:hover{background:var(--panel)}
+.tl-item{
+  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--user);
+  border-radius:10px;padding:8px 12px;margin:0 0 8px;
+}
+.tl-item:hover{background:#1b2330}
 .row .t{color:var(--dim);font-size:12px;white-space:nowrap}
 .row .title{overflow-wrap:anywhere;min-width:0}
 .row .title .sub{color:var(--dim);font-size:12px}
@@ -127,7 +141,7 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .md h3{font-size:14px}
 .md p,.md li{margin:8px 0}
 .md ul,.md ol{margin:8px 0;padding-left:22px}
-.md code{background:#0d1117;border:1px solid var(--line);border-radius:4px;padding:0 4px;font:inherit}
+.md code{background:#0d1117;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-family:var(--mono);font-size:13px}
 .md pre{background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;margin:10px 0}
 .md pre code{border:0;padding:0}
 .md blockquote{margin:10px 0;padding:2px 12px;border-left:3px solid var(--line);color:var(--dim)}
@@ -141,6 +155,10 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .wiki .side ul{list-style:none;margin:0;padding:0}
 .wiki .side li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;align-items:start}
+.blk{margin-top:16px}
+.blk h2{margin:0 0 8px;color:var(--dim)}
+.blk ul{list-style:none;margin:0;padding:0}
+.blk li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
 .empty{color:var(--dim);padding:20px 12px;border:1px dashed var(--line);border-radius:8px}
 .rvlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .rvlist li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
@@ -208,7 +226,7 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .lnrep>summary:hover>.add{color:var(--accent)}
 .no{text-align:right;padding:0 6px;color:var(--dim);font-size:12px;user-select:none;white-space:nowrap;border-right:1px solid var(--line)}
 .sg{text-align:center;user-select:none;white-space:nowrap;color:var(--dim);padding:0 4px}
-.tx{padding:0 10px;white-space:pre;font:inherit;overflow-x:auto;scrollbar-width:thin;min-width:0}
+.tx{padding:0 10px;white-space:pre;font-family:var(--mono);overflow-x:auto;scrollbar-width:thin;min-width:0}
 .add{padding:0 10px;white-space:nowrap;text-align:right;color:var(--dim);font-size:13px;user-select:none;line-height:1.4}
 .l-add .tx{background:#0f2a1c;color:#c8f2d8}
 .l-add .sg{color:#4ade80;background:#0f2a1c}
@@ -266,7 +284,10 @@ const shellTmpl = `<!DOCTYPE html>
     <input type="search" name="q" placeholder="搜索全部会话" value="{{.Query}}" aria-label="搜索">
     <button type="submit">搜索</button>
   </form>
-  <nav><a href="/">时间线</a><a href="/sessions">会话</a><a href="/reviews">review</a><a href="/wiki">wiki</a><a href="/inbox">inbox</a></nav>
+  <nav>
+{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}</a>
+{{end}}  </nav>
+  <span class="stats">{{.Stats}}</span>
 </header>
 <div class="layout">
   <main>
@@ -420,29 +441,32 @@ const wikiIndexTmpl = `{{define "body"}}
 </div>
 {{end}}`
 
-// wikiPageTmpl 是 /wiki/{path} 的正文：渲染后的 markdown + 反链 + sources。
+// wikiPageTmpl 是 /wiki/{path} 的正文：渲染后的 markdown + 被引用 + sources。
 const wikiPageTmpl = `{{define "body"}}
 <div class="wiki">
 <div>
 <h1>{{.Title}}</h1>
 <p class="muted"><span class="tag p">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
 <article class="box md">{{.Body}}</article>
-</div>
-<div class="side">
-  <section class="box"><h2>反链 backlinks</h2>
+<section class="blk box" id="backlinks">
+  <h2>{{.BackTitle}}</h2>
   <ul>
-{{range .Backlinks}}    <li><a href="/wiki/{{.Path}}">{{.Path}}</a>{{if .Anchor}}<div class="n">«{{.Anchor}}»</div>{{end}}</li>
-{{else}}    <li class="n">还没有页面引用它。</li>
-{{end}}  </ul></section>
+{{range .Backlinks}}    <li><a href="/wiki/{{.Path}}">{{.Path}}</a>{{if .Anchor}} <span class="n">«{{.Anchor}}»</span>{{end}}</li>
+{{else}}    <li class="n">暂无页面引用此处</li>
+{{end}}  </ul>
+</section>
+{{with .Sources}}<section class="blk box" id="sources">
+  <h2>来源会话 · {{len .}}</h2>
+  <ul>
+{{range .}}    <li><a href="/s/{{.SID}}">{{.Ref}}</a>{{if .Broken}} <span class="n">broken-source</span>{{end}}</li>
+{{end}}  </ul>
+</section>
+{{end}}</div>
+<div class="side">
   <section class="box"><h2>出链</h2>
   <ul>
 {{range .Links}}    <li>{{if .Broken}}<a class="broken" href="/wiki/{{.Path}}">{{.Path}}</a> <span class="n">broken</span>{{else}}<a href="/wiki/{{.Path}}">{{.Path}}</a>{{end}}</li>
 {{else}}    <li class="n">没有出链。</li>
-{{end}}  </ul></section>
-  <section class="box"><h2>sources</h2>
-  <ul>
-{{range .Sources}}    <li><a href="/s/{{.SID}}">{{.Ref}}</a>{{if .Broken}} <span class="n">broken-source</span>{{end}}</li>
-{{else}}    <li class="n">没有标注来源。</li>
 {{end}}  </ul></section>
   <section class="box"><h2>版本</h2>
   <ul><li class="n">hash {{.Hash}}</li></ul></section>

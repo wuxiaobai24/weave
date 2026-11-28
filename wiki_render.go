@@ -18,12 +18,51 @@ var wikiTokenRe = regexp.MustCompile(`\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]`)
 
 // renderWiki 把正文渲染成 HTML：先转成标准 markdown 链接再交给 goldmark。
 func renderWiki(body string) template.HTML {
+	return renderWikiTitle(body, "")
+}
+
+var wikiH1Re = regexp.MustCompile(`(?m)^#[ \t]+(.+?)[ \t]*$`)
+
+// renderWikiTitle 渲染正文，并消掉与页面标题重复的首个一级标题。
+// 页面顶部已经有大标题，正文再渲染一次会让同一行文字出现两遍。
+func renderWikiTitle(body, title string) template.HTML {
 	src := replaceWikiLinks(body)
+	if title != "" {
+		src = dropDuplicateH1(src, strings.TrimSpace(title))
+	}
 	var buf bytes.Buffer
 	if err := markdown.Convert([]byte(src), &buf); err != nil {
 		return template.HTML("<pre>" + html.EscapeString(body) + "</pre>")
 	}
 	return template.HTML(buf.String())
+}
+
+// dropDuplicateH1 只在围栏代码之外找到第一处一级标题时判断，命中就整行去掉。
+func dropDuplicateH1(src, title string) string {
+	lines := strings.Split(src, "\n")
+	fence := ""
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if fence != "" {
+			if strings.HasPrefix(trimmed, fence) {
+				fence = ""
+			}
+			continue
+		}
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			fence = trimmed[:3]
+			continue
+		}
+		m := wikiH1Re.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if squeeze(m[1]) == squeeze(title) {
+			lines = append(lines[:i], lines[i+1:]...)
+		}
+		break
+	}
+	return strings.Join(lines, "\n")
 }
 
 // replaceWikiLinks 把 [[target|alias]] 换成 [alias](/wiki/target)。
@@ -123,6 +162,7 @@ type wikiDetailPage struct {
 	UpdatedBy string
 	Hash      string
 	Backlinks []wikiLinkView
+	BackTitle string
 	Links     []wikiLinkView
 	Sources   []wikiSourceView
 }

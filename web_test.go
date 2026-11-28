@@ -249,6 +249,69 @@ func TestAPIPathsStayJSON(t *testing.T) {
 	}
 }
 
+// TestWebNavHighlight 校验顶栏高亮当前页，且任何一个页面只高亮一项。
+func TestWebNavHighlight(t *testing.T) {
+	srv, id, _ := webServer(t)
+	for path, want := range map[string]string{
+		"/":                               `href="/"`,
+		"/sessions":                       `href="/sessions"`,
+		"/s/" + strconv.FormatInt(id, 10): `href="/sessions"`,
+		"/wiki":                           `href="/wiki"`,
+		"/reviews":                        `href="/reviews"`,
+		"/inbox":                          `href="/inbox"`,
+	} {
+		code, _, body := get(t, srv, path, nil)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, code)
+		}
+		if n := strings.Count(navBlock(body), `class="on"`); n != 1 {
+			t.Fatalf("%s 高亮了 %d 项", path, n)
+		}
+		if !strings.Contains(navBlock(body), `class="on" `+want) {
+			t.Fatalf("%s 没有高亮 %s", path, want)
+		}
+	}
+}
+
+// navBlock 取出顶栏 <nav> 里的内容，避开时间线日期切换上的 class="on"。
+func navBlock(body string) string {
+	i := strings.Index(body, "<nav>")
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(body[i:], "</nav>")
+	if j < 0 {
+		return ""
+	}
+	return body[i : i+j]
+}
+
+// TestTitleShort 校验列表里的标题截到 80 字符，详情页保留全文。
+func TestTitleShort(t *testing.T) {
+	short := "短标题"
+	if got := titleShort(short); got != short {
+		t.Fatalf("短标题被改成了 %q", got)
+	}
+	long := strings.Repeat("长", 120)
+	got := titleShort(long)
+	if n := len([]rune(got)); n != webTitleRunes+1 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("截断结果 %d 字符 %q", n, got[len(got)-3:])
+	}
+	// 列表与时间线都不能出现超过上限的标题。
+	srv, id, _ := webServer(t)
+	if _, err := srv.DB.Exec(`UPDATE sessions SET title=? WHERE id=?`, long, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/sessions", "/?date=all"} {
+		_, _, body := get(t, srv, path, nil)
+		for _, m := range regexp.MustCompile(`class="title"><a href="/s/\d+">([^<]*)`).FindAllStringSubmatch(body, -1) {
+			if n := len([]rune(m[1])); n > webTitleRunes+1 {
+				t.Fatalf("%s 有 %d 字符的标题 %q", path, n, m[1])
+			}
+		}
+	}
+}
+
 // TestWebEmbedsNoExternal 校验渲染外层本身不含外部引用。
 func TestWebEmbedsNoExternal(t *testing.T) {
 	for name, tmpl := range map[string]*template.Template{

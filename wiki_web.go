@@ -2,6 +2,7 @@ package weave
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -88,7 +89,7 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 		Path:       pg.Path,
 		Title:      pg.Title,
 		Status:     pg.Status,
-		Body:       renderWiki(pg.Body),
+		Body:       renderWikiTitle(pg.Body, pg.Title),
 		Updated:    fmtTS(pg.UpdatedAt),
 		UpdatedBy:  pg.UpdatedBy,
 		Hash:       pg.Hash,
@@ -96,6 +97,7 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 	for _, l := range pg.Back {
 		v.Backlinks = append(v.Backlinks, wikiLinkView{Path: l.From, Anchor: l.Anchor, Kind: l.Kind})
 	}
+	v.BackTitle = fmt.Sprintf("被引用 · %d", len(pg.Back))
 	for _, l := range pg.Links {
 		v.Links = append(v.Links, wikiLinkView{Path: l.To, Anchor: l.Anchor, Kind: l.Kind, Broken: l.Broken})
 	}
