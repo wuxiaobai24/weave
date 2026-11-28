@@ -7,7 +7,7 @@ BIN=${WEAVE_BIN:-/tmp/weave-bin}
 EVD=${EVD:-/home/wxb24/tickets/t-05/evidence}
 ADDR=127.0.0.1:18095
 DATA=/tmp/wt5
-LOG=$EVD/00-run.log
+LOG=$EVD/02-accept.txt
 : > "$LOG"
 
 say() { echo "### $*" | tee -a "$LOG"; }
@@ -52,6 +52,15 @@ $BIN wiki write topics/nginx-502.md --file - --agent <<'EOF' 2>&1 | tee -a "$LOG
 <!-- weave:auto:end -->
 EOF
 $BIN wiki read topics/nginx-502.md 2>&1 | tee -a "$LOG"
+
+say "4b. agent 改 human 区（必须被拒）"
+$BIN wiki write topics/nginx-502.md --file - --agent <<'EOF2' 2>&1 | tee -a "$LOG"
+# nginx 502 排查
+整页重写，连人写的那段一起换掉
+EOF2
+echo "exit=${PIPESTATUS[0]}" | tee -a "$LOG"
+echo "--- grep 人手写的内容 ---" | tee -a "$LOG"
+$BIN wiki read topics/nginx-502.md 2>&1 | rg "人手写的内容" | tee -a "$LOG"
 
 say "5. sources 校验"
 $BIN wiki write topics/with-sources.md --file - <<'EOF' 2>&1 | tee -a "$LOG"
