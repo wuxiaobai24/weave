@@ -54,6 +54,11 @@ func (s *Server) now() time.Time {
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
+	// 页面走 html/template 与 cookie 鉴权，和 /v1 的 JSON + Bearer 完全分开。
+	if !isAPIPath(r.URL.Path) {
+		s.serveWeb(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	writeCORS(w)
 	// 预检带不了 Authorization，必须在鉴权之前放行。
@@ -101,6 +106,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint: "+r.URL.Path)
 	}
+}
+
+// isAPIPath 判断路径是否属于只读 JSON API；其余路径归 Web UI。
+func isAPIPath(p string) bool {
+	return p == "/v1" || strings.HasPrefix(p, "/v1/")
 }
 
 // authorized 校验 Authorization: Bearer <token>。

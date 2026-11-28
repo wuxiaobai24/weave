@@ -1,0 +1,266 @@
+package weave
+
+import (
+	"html/template"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// webServer 在临时库里铺会话，并把时钟固定在 2026-01-01，让时间线可复现。
+// 返回的第二个值是最新的会话 id，第三个值是含 tool 事件的会话 id。
+func webServer(t *testing.T) (*Server, int64, int64) {
+	t.Helper()
+	srv := testServer(t)
+	// 页面内容与鉴权无关，这里按 --no-auth 形态跑，鉴权单独在 TestWebAuth 里测。
+	srv.Token = ""
+	srv.Now = func() time.Time { return time.Date(2026, 1, 1, 12, 0, 0, 0, time.Local) }
+	var newest, withTool int64
+	if err := srv.DB.QueryRow(`SELECT id FROM sessions ORDER BY started_at DESC, id DESC LIMIT 1`).
+		Scan(&newest); err != nil {
+		t.Fatal(err)
+	}
+	if err := srv.DB.QueryRow(`SELECT DISTINCT sid FROM events
+		WHERE kind IN ('tool_call','tool_result') ORDER BY sid LIMIT 1`).
+		Scan(&withTool); err != nil {
+		t.Fatal(err)
+	}
+	return srv, newest, withTool
+}
+
+// get 发一次 GET，返回状态码、响应头与响应体文本。
+func get(t *testing.T, srv *Server, target string, mutate func(*http.Request)) (int, http.Header, string) {
+	t.Helper()
+	req := httptest.NewRequest("GET", target, nil)
+	if mutate != nil {
+		mutate(req)
+	}
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, req)
+	return rec.Code, rec.Header(), rec.Body.String()
+}
+
+// TestWebTimelineRendersToday 校验 `/` 默认当天、含当天会话条目与日期切换。
+func TestWebTimelineRendersToday(t *testing.T) {
+	srv, id, _ := webServer(t)
+	code, hdr, body := get(t, srv, "/", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET / = %d", code)
+	}
+	if ct := hdr.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Fatalf("Content-Type = %q", ct)
+	}
+	for _, want := range []string{`class="sess`, "/s/" + strconv.FormatInt(id, 10), `href="/?date=2026-01-01"`, `href="/?date=all"`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("GET / 缺 %q", want)
+		}
+	}
+	// 页面不得引用任何外部资源。
+	if m := externalRef.FindAllString(body, -1); len(m) > 0 {
+		t.Fatalf("页面引用了外部资源: %v", m)
+	}
+	// 空日子仍然 200，只是没有条目。
+	code, _, body = get(t, srv, "/?date=2020-01-02", nil)
+	if code != http.StatusOK || strings.Contains(body, `class="sess`) {
+		t.Fatalf("空日子 = %d 有条目=%v", code, strings.Contains(body, `class="sess`))
+	}
+	if code, _, _ := get(t, srv, "/?date=bad", nil); code != http.StatusBadRequest {
+		t.Fatalf("非法 date = %d", code)
+	}
+}
+
+// externalRef 匹配 CDN / 字体类外部引用。
+var externalRef = regexp.MustCompile(`https?://(cdn|unpkg|fonts)`)
+
+// TestWebSessionsList 校验会话列表能列出会话、支持 limit 与过滤。
+func TestWebSessionsList(t *testing.T) {
+	srv, id, _ := webServer(t)
+	code, _, body := get(t, srv, "/sessions?limit=1", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /sessions = %d", code)
+	}
+	if n := strings.Count(body, `class="sess`); n != 1 {
+		t.Fatalf("limit=1 渲染了 %d 条", n)
+	}
+	if !strings.Contains(body, "/s/"+strconv.FormatInt(id, 10)) {
+		t.Fatalf("列表缺会话链接")
+	}
+	_, _, body = get(t, srv, "/sessions?machine=nope", nil)
+	if strings.Contains(body, `class="sess`) {
+		t.Fatal("machine=nope 仍列出了会话")
+	}
+	if code, _, _ := get(t, srv, "/sessions?since=7x", nil); code != http.StatusBadRequest {
+		t.Fatalf("非法 since = %d", code)
+	}
+}
+
+// TestWebSessionDetail 校验详情含元信息、消息与 tool 折叠。
+func TestWebSessionDetail(t *testing.T) {
+	srv, _, toolID := webServer(t)
+	path := "/s/" + strconv.FormatInt(toolID, 10)
+	code, _, body := get(t, srv, path, nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET %s = %d", path, code)
+	}
+	for _, want := range []string{`class="msg msg-0`, "<dt>machine</dt>", "<dt>harness</dt>", "<dt>cwd</dt>"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("%s 缺 %q", path, want)
+		}
+	}
+	// fixture 里的 toolResult 必须折叠成 <details>。
+	if !strings.Contains(body, `<details class="tool">`) {
+		t.Fatalf("%s 里 tool 消息没有折叠", path)
+	}
+	if code, _, _ := get(t, srv, "/s/999999", nil); code != http.StatusNotFound {
+		t.Fatalf("不存在的会话 = %d", code)
+	}
+}
+
+// TestWebSearchHighlight 校验高亮、转义与缺参行为。
+func TestWebSearchHighlight(t *testing.T) {
+	srv, _, _ := webServer(t)
+	code, _, body := get(t, srv, "/search?q="+url.QueryEscape("超时"), nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /search = %d", code)
+	}
+	if !strings.Contains(body, "<mark>超时</mark>") {
+		t.Fatalf("搜索页没有 <mark> 高亮")
+	}
+	if !strings.Contains(body, `class="sess hit"`) {
+		t.Fatalf("搜索页没有命中条目")
+	}
+	// 无 q 时只出表单，仍然 200。
+	if code, _, body := get(t, srv, "/search", nil); code != http.StatusOK ||
+		strings.Contains(body, `<mark>`) {
+		t.Fatalf("空 q = %d 有 mark=%v", code, strings.Contains(body, `<mark>`))
+	}
+}
+
+// TestHighlightEscapes 校验高亮不会把原文里的标签带进页面。
+func TestHighlightEscapes(t *testing.T) {
+	got := string(highlight(`<script>alert(1)</script> 超时`, "超时"))
+	if strings.Contains(got, "<script>") {
+		t.Fatalf("原文标签未被转义: %s", got)
+	}
+	if !strings.Contains(got, "&lt;script&gt;") || !strings.Contains(got, "<mark>超时</mark>") {
+		t.Fatalf("转义或高亮缺失: %s", got)
+	}
+	// 命中的词本身也要转义，不能因为命中就原样输出。
+	got = string(highlight(`a<b>c`, "<b>"))
+	if strings.Contains(got, "<b>") {
+		t.Fatalf("命中词未转义: %s", got)
+	}
+	if got != "a<mark>&lt;b&gt;</mark>c" {
+		t.Fatalf("命中词高亮 = %q", got)
+	}
+	// 大小写不敏感，但保留原文大小写。
+	if got := string(highlight("Timeout TIMEOUT", "timeout")); strings.Count(got, "<mark>") != 2 {
+		t.Fatalf("大小写不敏感高亮 = %q", got)
+	}
+}
+
+// TestWebAuth 校验 cookie 登录、302 跳转与开放重定向防护。
+func TestWebAuth(t *testing.T) {
+	srv := testServer(t)
+	if code, hdr, _ := get(t, srv, "/", nil); code != http.StatusFound ||
+		hdr.Get("Location") != "/login?next=%2F" {
+		t.Fatalf("未登录 GET / = %d %q", code, hdr.Get("Location"))
+	}
+	// ?token= 有效则写 cookie 并跳回同一地址。
+	code, hdr, _ := get(t, srv, "/search?q=x&token=s3cret", nil)
+	if code != http.StatusFound || hdr.Get("Location") != "/search?q=x" {
+		t.Fatalf("?token= = %d %q", code, hdr.Get("Location"))
+	}
+	if c := hdr.Get("Set-Cookie"); !strings.Contains(c, "weave_token=s3cret") {
+		t.Fatalf("Set-Cookie = %q", c)
+	}
+	// cookie 有效则放行。
+	code, _, _ = get(t, srv, "/", func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: tokenCookie, Value: "s3cret"})
+	})
+	if code != http.StatusOK {
+		t.Fatalf("带 cookie GET / = %d", code)
+	}
+	// Bearer 同样能在页面上放行，Bearer 逻辑对 /v1 不变。
+	if code, _, _ := get(t, srv, "/", func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer s3cret")
+	}); code != http.StatusOK {
+		t.Fatalf("Bearer GET / = %d", code)
+	}
+	// 登录表单：错 token 401，对的写 cookie 并 303。
+	post := func(tok, next string) (int, http.Header) {
+		form := url.Values{"token": {tok}, "next": {next}}
+		req := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Code, rec.Header()
+	}
+	if code, _ := post("wrong", "/"); code != http.StatusUnauthorized {
+		t.Fatalf("错 token = %d", code)
+	}
+	code, hdr = post("s3cret", "/sessions")
+	if code != http.StatusSeeOther || hdr.Get("Location") != "/sessions" {
+		t.Fatalf("正确 token = %d %q", code, hdr.Get("Location"))
+	}
+	// next 只接受站内路径。
+	for _, bad := range []string{"//evil.example", "http://evil.example/", ""} {
+		if _, hdr := post("s3cret", bad); hdr.Get("Location") != "/" {
+			t.Fatalf("next=%q 跳到了 %q", bad, hdr.Get("Location"))
+		}
+	}
+}
+
+// TestWebNoAuth 校验 --no-auth（Token 为空）时页面直接可访问。
+func TestWebNoAuth(t *testing.T) {
+	srv := testServer(t)
+	srv.Token = ""
+	if code, _, _ := get(t, srv, "/", nil); code != http.StatusOK {
+		t.Fatalf("no-auth GET / = %d", code)
+	}
+}
+
+// TestWebSessionIDParse 校验 /s/{id} 解析。
+func TestWebSessionIDParse(t *testing.T) {
+	if id, ok := webSessionID("/s/475"); !ok || id != 475 {
+		t.Fatalf("webSessionID(/s/475) = %d %v", id, ok)
+	}
+	for _, p := range []string{"/s", "/s/", "/s/abc", "/s/1/2", "/s/0", "/sessions"} {
+		if _, ok := webSessionID(p); ok {
+			t.Fatalf("webSessionID(%q) 应失败", p)
+		}
+	}
+}
+
+// TestAPIPathsStayJSON 校验 /v1 路径仍走 JSON + Bearer，没被 Web 层接管。
+func TestAPIPathsStayJSON(t *testing.T) {
+	srv := testServer(t)
+	code, body := do(t, srv, "GET", "/v1/sessions?limit=1", "s3cret")
+	if code != http.StatusOK || body["total"] == nil {
+		t.Fatalf("/v1/sessions = %d %v", code, body)
+	}
+	if code, _, _ := get(t, srv, "/v1/sessions", nil); code != http.StatusUnauthorized {
+		t.Fatalf("无 Bearer 的 /v1/sessions = %d", code)
+	}
+}
+
+// TestWebEmbedsNoExternal 校验渲染外层本身不含外部引用。
+func TestWebEmbedsNoExternal(t *testing.T) {
+	for name, tmpl := range map[string]*template.Template{
+		"timeline": webTmplTimeline, "sessions": webTmplSessions,
+		"session": webTmplSession, "search": webTmplSearch, "login": webTmplLogin,
+	} {
+		if strings.Contains(tmpl.Tree.Root.String(), "https://") ||
+			strings.Contains(tmpl.Tree.Root.String(), "http://") {
+			t.Fatalf("%s 模板里出现了绝对 URL", name)
+		}
+	}
+	if strings.Contains(webCSS, "url(") || strings.Contains(webCSS, "@import") {
+		t.Fatal("CSS 里有外部资源引用")
+	}
+}

@@ -74,7 +74,27 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 
 鉴权读 `Authorization: Bearer <token>`，token 依次取 `--token`、`WEAVE_TOKEN`、启动时随机生成
 （打印到 stderr）；`--no-auth` 关闭。`since` 接受 `7d` / `24h` / RFC3339。`OPTIONS` 预检返回 204
-并放开 CORS，供后续 Web UI 使用。
+并放开 CORS，供 Web UI 使用。
+
+## Web UI
+
+非 `/v1/*` 的路径由 `web.go` 用 `html/template` 服务端渲染，样式是 `web_tmpl.go` 里的 `webCSS`
+常量内联进 `<style>`，页面不引用任何外部资源（无 CDN、无外链字体、无 JS 库）。
+
+| 页面 | 说明 |
+| --- | --- |
+| `GET /` | 聚合时间线，默认当天（服务器本地时区）按小时分组，`?date=YYYY-MM-DD` 或 `?date=all` 切换 |
+| `GET /sessions` | 会话列表，支持 `machine` `harness` `since` `limit` `offset` |
+| `GET /s/{id}` | 会话详情：元信息 + 摘要 + 消息流，支持 `limit` `offset` |
+| `GET /search` | 搜索结果页，`q` 必填，服务端把命中词包成 `<mark>` |
+| `GET /login` | token 表单，提交后写 `weave_token` cookie |
+
+页面鉴权依次接受 `Authorization: Bearer <token>`、`weave_token` cookie，都无效则 302 到
+`/login?next=<原地址>`；带 `?token=<有效 token>` 的访问会写 cookie 后跳回同一地址。
+`--no-auth`（token 为空）时页面直接可访问。`/v1/*` 仍只认 Bearer，Web 的 cookie 不能进 API。
+
+tool 类消息（`tool_call` / `tool_result`）默认收进 `<details>`，summary 是「✓ 输出 · 首行 · N 行」
+这类一行摘要；正文超过 40 行同样折叠剩余行；`reasoning` 用灰色斜体。412px 宽下无横向滚动。
 
 ### 采集链路的不变量
 
