@@ -131,11 +131,16 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		}
 		if p, ok := wikiPath(r.URL.Path); ok {
 			if r.Method == http.MethodPost {
-				if strings.HasSuffix(r.URL.Path, wikiResolveSuffix) {
+				switch {
+				case strings.HasSuffix(r.URL.Path, wikiResolveSuffix):
 					s.handleWikiCommentResolve(ctx, w, r, p)
-					return
+				case strings.HasSuffix(r.URL.Path, wikiPublishSuffix):
+					s.handleWikiPublish(ctx, w, r, p)
+				case strings.HasSuffix(r.URL.Path, wikiDeleteSuffix):
+					s.handleWikiDelete(ctx, w, r, p)
+				default:
+					s.handleWikiCommentPost(ctx, w, r, p)
 				}
-				s.handleWikiCommentPost(ctx, w, r, p)
 				return
 			}
 			s.handleWikiPage(ctx, w, r, p)
@@ -203,6 +208,8 @@ type pageCommon struct {
 	CSS template.CSS
 	// CSRF 是本次渲染该注入表单的隐藏字段值。
 	CSRF string
+	// WikiDrafts 是待确认页面数，wiki 导航项的角标用它；为 0 时不出现。
+	WikiDrafts int
 }
 
 // themeFields 按请求填好主题相关的两个字段。
@@ -212,10 +219,12 @@ func themeFields(r *http.Request) (string, template.CSS) {
 }
 
 // navItem 是顶栏的一个导航项，On 为真时高亮当前页。
+// Badge 是项后面的数字角标，0 时不渲染。
 type navItem struct {
 	Label string
 	Href  string
 	On    bool
+	Badge int
 }
 
 // navPrefix 按 URL 前缀依次匹配，决定顶栏哪一项高亮。
@@ -255,7 +264,12 @@ func navFor(r *http.Request) []navItem {
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
 	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r),
-		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r)}
+		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts()}
+	for i := range c.Nav {
+		if c.Nav[i].Href == wikiURLPrefix {
+			c.Nav[i].Badge = c.WikiDrafts
+		}
+	}
 	c.Theme, c.CSS = themeFields(r)
 	if r != nil {
 		c.Query = r.URL.Query().Get("q")

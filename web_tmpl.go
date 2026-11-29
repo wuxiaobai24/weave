@@ -91,6 +91,18 @@ a:hover{text-decoration:underline}
   border:1px solid var(--line);flex:0 0 auto;display:block;
 }
 .top .dot:hover{outline:2px solid var(--panel2)}
+/* 导航数字角标：与 dot 同尺寸，带数字时撑成胶囊。 */
+.snav .nb,.top nav .nb{
+  display:inline-block;min-width:16px;padding:0 4px;margin-left:5px;border-radius:999px;
+  background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:600;
+  line-height:16px;text-align:center;vertical-align:1px;
+}
+/* 待确认收件箱：卡片底部的发布 / 删除两个按钮。 */
+.wact{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.wact button{padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;cursor:pointer;font-size:12.5px}
+.wact button:hover{border-color:var(--accent);color:var(--accent)}
+.wact button.del:hover{border-color:var(--bad);color:var(--bad)}
+.warnbar{background:color-mix(in srgb, var(--warn) 14%, var(--panel));border:1px solid color-mix(in srgb, var(--warn) 45%, var(--line));border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px;color:var(--ink)}
 .n{color:var(--dim)}
 .layout{
   display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;
@@ -487,7 +499,7 @@ const shellTmpl = `<!DOCTYPE html>
     <button type="submit">搜索</button>
   </form>
   <div class="snav">
-{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}</a>
+{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}{{if .Badge}}<span class="nb">{{.Badge}}</span>{{end}}</a>
 {{end}}  </div>
   <div class="sfoot"><a class="dot" href="/settings" title="主题" aria-label="主题"></a><span>{{.Totals}}</span></div>
 </nav>
@@ -499,7 +511,7 @@ const shellTmpl = `<!DOCTYPE html>
     <button type="submit">搜索</button>
   </form>
   <nav>
-{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}</a>
+{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}{{if .Badge}}<span class="nb">{{.Badge}}</span>{{end}}</a>
 {{end}}  </nav>
   <a class="dot" href="/settings" title="主题" aria-label="主题"></a>
   <span class="stats">{{.Stats}}</span>
@@ -651,21 +663,28 @@ const searchTmpl = `{{define "body"}}
 {{end}}`
 
 // wikiIndexTmpl 是 /wiki 的正文：按目录分组的页面树 + 最近修改。
+// ?status=draft 时只列待确认的页面，每条卡片带发布与删除两个按钮。
 const wikiIndexTmpl = `{{define "body"}}
 <div class="wrap">
 <div>
-<h1>wiki <span class="n">共 {{.Total}} 页</span></h1>
-{{range .Groups}}<section class="grp">
+{{if .DraftsOnly}}<h1>待确认 <span class="n">· {{.Drafts}}</span> <a class="n" href="/wiki">全部页面</a></h1>
+{{with .Warn}}<p class="warnbar">{{.}}</p>
+{{end}}{{else}}<h1>wiki <span class="n">共 {{.Total}} 页</span>{{if .Drafts}} · <a href="/wiki?status=draft">待确认 · {{.Drafts}}</a>{{end}}</h1>
+{{end}}{{range .Groups}}<section class="grp">
   <h3>{{.Dir}}</h3>
   <div class="grid2">
 {{range .Pages}}    <div class="sess card">
       <div class="chead"><span class="ct">{{.Updated}}</span><span class="cname"><a href="/wiki/{{.Path}}">{{.Title}}</a>{{if .Draft}} <span class="tag draft">未验证</span>{{end}}</span></div>
       <div class="cbody">{{.Path}}</div>
-      <div class="cfoot"><span class="copen">{{.Status}}</span></div>
-    </div>
+      <div class="cfoot"><span class="copen">{{if and $.DraftsOnly .Draft}}待确认 · {{end}}{{.Status}}</span></div>
+{{if and $.DraftsOnly .Draft}}      <div class="wact">
+        <form method="post" action="/wiki/{{.Path}}/publish" data-confirm="发布后这一页会从待确认列表里消失，继续？"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">发布</button></form>
+        <form method="post" action="/wiki/{{.Path}}/delete" data-confirm="删除后文件与内容会从 wiki 仓库里移除，继续？"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit" class="del">删除</button></form>
+      </div>
+{{end}}    </div>
 {{end}}  </div>
 </section>
-{{else}}<p class="empty">wiki 还是空的。用 <code>weave wiki write</code> 写第一页。</p>
+{{else}}{{if .DraftsOnly}}<p class="empty">没有待确认的页面。agent 写下的无来源页会出现在这里。</p>{{else}}<p class="empty">wiki 还是空的。用 <code>weave wiki write</code> 写第一页。</p>{{end}}
 {{end}}
 </div>
 <div class="side">
@@ -676,6 +695,12 @@ const wikiIndexTmpl = `{{define "body"}}
 {{end}}  </ul></section>
 </div>
 </div>
+<script>
+// 发布与删除都不可撤销，提交前过一次确认。
+Array.prototype.forEach.call(document.querySelectorAll('[data-confirm]'),function(f){
+  f.addEventListener('submit',function(ev){if(!confirm(f.getAttribute('data-confirm'))){ev.preventDefault();}});
+});
+</script>
 {{end}}`
 
 // wikiPageTmpl 是 /wiki/{path} 的正文：渲染后的 markdown + 被引用 + sources + 批注。

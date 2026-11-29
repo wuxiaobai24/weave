@@ -33,6 +33,7 @@ var cmdUsages = []cmdUsage{
 	{group: "wiki", name: "wiki ls", use: "weave wiki ls [--prefix topics/] [--json]", desc: "列出全部页面"},
 	{group: "wiki", name: "wiki rebuild", use: "weave wiki rebuild", desc: "从 wiki 目录重建索引表"},
 	{group: "wiki", name: "wiki lint", use: "weave wiki lint [--fix]", desc: "列出无来源页 / 断链页 / 孤儿页，--fix 把无来源的 published 降为 draft"},
+	{group: "wiki", name: "wiki publish", use: "weave wiki publish <path> | --all [--prefix topics/]", desc: "把 draft 改回 published，只改状态不动正文；--all 批量并逐条打印"},
 	{group: "wiki", name: "wiki comments", use: "weave wiki comments <path> [--json] [--all]", desc: "列出某页的段落批注，默认只看未解决"},
 	{group: "wiki", name: "wiki comment add", use: `weave wiki comment add <path> --quote "段落开头" --body "…"`, desc: "给一个段落留批注，--quote 前缀有歧义时改用 --anchor"},
 	{group: "wiki", name: "wiki comment reply", use: `weave wiki comment reply <id> --body "…"`, desc: "回复一条批注"},

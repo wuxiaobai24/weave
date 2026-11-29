@@ -256,6 +256,127 @@ func (w *Wiki) Backlinks(p string) ([]WikiLink, error) {
 	return out, rows.Err()
 }
 
+// PublishResult 是一次发布的输出。
+//
+// 发布只改状态、不动正文，所以 NOSources 为真时只提示、不拦：
+// 页面仍然是 draft 时写下来的那一页，人确认过就让它进列表。
+type PublishResult struct {
+	Path      string   `json:"path"`
+	Published bool     `json:"published"`
+	From      string   `json:"from"`
+	Commit    string   `json:"commit"`
+	Sources   []string `json:"sources"`
+	// NoSources 为真表示这一页仍没有 sources 声明，返回时要提示人。
+	NoSources bool `json:"no_sources"`
+}
+
+// Publish 把一页从 draft 改回 published：只动 pages.status，正文与 git 都不动。
+// 已经是 published 的页面直接返回，重复发布不是错误。
+func (w *Wiki) Publish(p string) (PublishResult, error) {
+	var res PublishResult
+	np, err := NormalizePath(p)
+	if err != nil {
+		return res, err
+	}
+	body, err := w.readFile(np)
+	if err != nil {
+		return res, err
+	}
+	res.Path, res.From = np, w.storedStatus(np)
+	res.Sources, _ = w.classifySources(body)
+	res.NoSources = len(res.Sources) == 0
+	if err := w.reindex(np, body, res.Sources, nil, WriteOpts{Status: PageStatusPublished}); err != nil {
+		return res, err
+	}
+	res.Published = true
+	return res, nil
+}
+
+// PublishPrefix 批量发布；prefix 为空时发布全部 draft。
+func (w *Wiki) PublishPrefix(prefix string) ([]PublishResult, error) {
+	var out []PublishResult
+	items, err := w.List(prefix)
+	if err != nil {
+		return nil, err
+	}
+	for _, it := range items {
+		if it.Status != PageStatusDraft {
+			continue
+		}
+		res, err := w.Publish(it.Path)
+		if err != nil {
+			return out, err
+		}
+		out = append(out, res)
+	}
+	return out, nil
+}
+
+// Delete 删掉一页：落盘删除 + git commit，再从派生表里清掉。
+func (w *Wiki) Delete(p string) error {
+	np, err := NormalizePath(p)
+	if err != nil {
+		return err
+	}
+	if _, err := w.readFile(np); err != nil {
+		return err
+	}
+	if err := os.Remove(w.abs(np)); err != nil {
+		return err
+	}
+	if out, err := git(w.Dir, "add", "-A", "--", np); err != nil {
+		return fmt.Errorf("git add: %v: %s", err, out)
+	}
+	if out, err := gitAuthor(w.Dir, authorOf(WriteOpts{}), "commit", "-q", "-m", "delete "+np, "--", np); err != nil {
+		return fmt.Errorf("git commit: %v: %s", err, out)
+	}
+	return w.unindex(np)
+}
+
+// unindex 把一页从 pages / wiki_links / pages_fts 里删干净。
+func (w *Wiki) unindex(p string) error {
+	if w.DB == nil {
+		return nil
+	}
+	tx, err := w.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		`DELETE FROM pages WHERE path=?`,
+		`DELETE FROM wiki_links WHERE from_path=?`,
+		`DELETE FROM pages_fts WHERE path=?`,
+	} {
+		if _, err := tx.Exec(q, p); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// CountDrafts 数一遍 draft 页面的条数，顶栏角标与列表标题都用它。
+// pages 表是磁盘的派生缓存，两者状态一致，直接查表比扫目录便宜。
+func (w *Wiki) CountDrafts() int {
+	if w.DB != nil {
+		var n int
+		if err := w.DB.QueryRow(`SELECT COUNT(*) FROM pages WHERE status=?`, PageStatusDraft).Scan(&n); err == nil {
+			return n
+		}
+	}
+	items, err := w.List("")
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, it := range items {
+		if it.Status == PageStatusDraft {
+			n++
+		}
+	}
+	return n
+}
+
 // List 列出 wiki/ 下的全部页面，按路径排序。
 func (w *Wiki) List(prefix string) ([]PageInfo, error) {
 	prefix = strings.TrimPrefix(strings.TrimSpace(prefix), "/")

@@ -22,20 +22,43 @@ const (
 	wikiResolveSuffix = "/resolve"
 )
 
-// isWikiAction 判断 POST 是否打在这两个批注入口上。
+// 收件箱的两个写入口后缀：发布与删除。
+const (
+	wikiPublishSuffix = "/publish"
+	wikiDeleteSuffix  = "/delete"
+)
+
+// isWikiAction 判断 POST 是否打在四个写入口上。
 func isWikiAction(p string) bool {
-	return strings.HasPrefix(p, wikiURLPrefix+"/") &&
-		(strings.HasSuffix(p, wikiCommentSuffix) || strings.HasSuffix(p, wikiResolveSuffix))
+	if !strings.HasPrefix(p, wikiURLPrefix+"/") {
+		return false
+	}
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix} {
+		if strings.HasSuffix(p, suf) {
+			return true
+		}
+	}
+	return false
 }
 
-// wikiPageOf 剥掉批注入口后缀，返回页面路径。
+// wikiPageOf 剥掉写入口后缀，返回页面路径。
 func wikiPageOf(p string) string {
-	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix} {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix} {
 		if strings.HasSuffix(p, suf) {
 			return strings.TrimSuffix(p, suf)
 		}
 	}
 	return p
+}
+
+// wikiInboxPath 从 /wiki/{path}/{publish|delete} 里取出页面路径。
+func wikiInboxPath(p string) (string, string, bool) {
+	for _, suf := range []string{wikiPublishSuffix, wikiDeleteSuffix} {
+		if strings.HasPrefix(p, wikiURLPrefix+"/") && strings.HasSuffix(p, suf) {
+			return wikiPageOf(p), strings.TrimPrefix(suf, "/"), true
+		}
+	}
+	return "", "", false
 }
 
 // wikiPath 从 /wiki/{path} 里取出页面路径；不是 wiki 路径时返回 false。
@@ -59,6 +82,7 @@ func wikiPath(p string) (string, bool) {
 }
 
 // handleWikiIndex 渲染 `/wiki`：按目录分组 + 最近修改。
+// `?status=draft` 只列待确认的页面，标题改成「待确认 · N」。
 func (s *Server) handleWikiIndex(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	wk := s.wiki()
 	items, err := wk.List(queryValue(r, "prefix"))
@@ -66,7 +90,18 @@ func (s *Server) handleWikiIndex(ctx context.Context, w http.ResponseWriter, r *
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	p := wikiIndexPage{pageCommon: s.common(ctx, r, "wiki"), Total: len(items)}
+	draftsOnly := queryValue(r, "status") == PageStatusDraft
+	if draftsOnly {
+		kept := items[:0]
+		for _, it := range items {
+			if it.Status == PageStatusDraft {
+				kept = append(kept, it)
+			}
+		}
+		items = kept
+	}
+	p := wikiIndexPage{pageCommon: s.common(ctx, r, "wiki"), Total: len(items),
+		DraftsOnly: draftsOnly, Drafts: countDraftsOf(items), Warn: queryValue(r, "warn")}
 	byDir := map[string][]wikiPageView{}
 	for _, it := range items {
 		v := wikiPageView{Path: it.Path, Title: it.Title, Status: it.Status, Draft: it.Status == PageStatusDraft,
@@ -89,6 +124,17 @@ func (s *Server) handleWikiIndex(ctx context.Context, w http.ResponseWriter, r *
 	s.render(w, http.StatusOK, webTmplWikiIndex, p)
 }
 
+// countDraftsOf 数一遍给定页面里 draft 的条数。
+func countDraftsOf(items []PageInfo) int {
+	n := 0
+	for _, it := range items {
+		if it.Status == PageStatusDraft {
+			n++
+		}
+	}
+	return n
+}
+
 // topRecent 取最近修改的若干页。
 func topRecent(items []PageInfo, n int) []wikiPageView {
 	sorted := append([]PageInfo(nil), items...)
@@ -105,6 +151,30 @@ func topRecent(items []PageInfo, n int) []wikiPageView {
 			Draft: it.Status == PageStatusDraft, Updated: fmtTS(it.UpdatedAt)})
 	}
 	return out
+}
+
+// handleWikiPublish 把一页从 draft 发布出去，302 回待确认列表。
+// 正文与 git 都不动，页面仍无 sources 时把提示写进 URL 上的 ?warn=，由列表页展示。
+func (s *Server) handleWikiPublish(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
+	res, err := s.wiki().Publish(p)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusNotFound, "发布 "+p+" 失败: "+err.Error())
+		return
+	}
+	target := wikiURLPrefix + "?status=" + PageStatusDraft
+	if res.NoSources {
+		target += "&warn=" + url.QueryEscape("已发布 "+res.Path+"，但该页仍无 sources")
+	}
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+// handleWikiDelete 删掉一页：文件、git commit 与索引一起清，302 回待确认列表。
+func (s *Server) handleWikiDelete(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
+	if err := s.wiki().Delete(p); err != nil {
+		s.renderError(ctx, w, http.StatusNotFound, "删除 "+p+" 失败: "+err.Error())
+		return
+	}
+	http.Redirect(w, r, wikiURLPrefix+"?status="+PageStatusDraft, http.StatusFound)
 }
 
 // handleWikiPage 渲染 `/wiki/{path}`：正文 + 右侧反链 + sources 列表。

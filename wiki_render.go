@@ -152,6 +152,12 @@ type wikiIndexPage struct {
 	Total    int
 	Prefix   string
 	Selected string
+	// Drafts 是当前列表里待确认页面的条数，标题用它。
+	Drafts int
+	// DraftsOnly 为真时只列 draft，每条卡片带发布与删除两个按钮。
+	DraftsOnly bool
+	// Warn 是上一个动作留下的提示（例如发布后仍无 sources）。
+	Warn string
 }
 
 type wikiGroup struct {
