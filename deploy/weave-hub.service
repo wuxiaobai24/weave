@@ -4,7 +4,9 @@ After=network-online.target
 
 [Service]
 ExecStart=%h/.local/bin/weave serve --addr 0.0.0.0:8080
-EnvironmentFile=%h/.weave/token
+# 首次启动没有 %h/.weave/token 时 weave 会自己生成并写入（0600），
+# 这里用 - 前缀让缺文件不阻止启动；文件里要写成 WEAVE_TOKEN=<token> 才会被读成环境变量。
+EnvironmentFile=-%h/.weave/token
 Environment=WEAVE_DATA=%h/.weave
 Restart=always
 RestartSec=5

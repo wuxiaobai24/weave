@@ -1,4 +1,4 @@
-module github.com/wxb24/weave
+module github.com/wuxiaobai24/weave
 
 go 1.27.3
 

@@ -8,7 +8,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // webhookTimeout 是投递 webhook 的最长耗时，到点就放弃。

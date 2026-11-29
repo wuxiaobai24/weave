@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // openMessages 打开库并构造 MessageStore，同时返回实际用的库路径。

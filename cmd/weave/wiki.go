@@ -8,7 +8,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // cmdWiki 是 `weave wiki <read|write|patch|rename|links|ls|rebuild|lint>` 的入口。

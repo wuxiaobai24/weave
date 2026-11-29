@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // cmdSkill 是 `weave skill <install>` 的入口。

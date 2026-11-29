@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // TestSearchInModes 校验 --in 的取值校验与 stringIn 的匹配规则。

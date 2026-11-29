@@ -1,1 +1,12 @@
+# 编译产物
+/bin/
 /weave
+
+# 库与 WAL 副本
+*.db
+*.db-wal
+*.db-shm
+
+# 本地日志与票据审计目录
+*.log
+.audit/

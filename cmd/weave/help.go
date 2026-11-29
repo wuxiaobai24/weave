@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // cmdUsage 是一个子命令的用法行与一句话说明，既给顶层 usage 用，也给 `--help` 用。

@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // cmdReview 是 `weave review <open|show|ls|comment|submit|reply|done>` 的入口。

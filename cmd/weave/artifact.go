@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // defaultHubBase 是 put 打印 URL 时的缺省前缀，与 serve 的默认监听地址一致。

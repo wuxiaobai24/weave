@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // TestEverySubcommandHasHelpLine 校验 --help 列的每条子命令都有一行说明，

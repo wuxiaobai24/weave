@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // cmdWikiComment 是 `weave wiki comment <add|reply|resolve>` 的入口。

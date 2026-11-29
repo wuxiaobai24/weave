@@ -3,7 +3,9 @@ package weave
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +20,9 @@ const UsersFileName = "users.tsv"
 
 // DefaultAuthor 是单 token 模式下的兜底署名，也是表里没写 author 时的默认值。
 const DefaultAuthor = "human"
+
+// TokenFileName 是单 token 在数据目录下的文件名，只存 32 位 hex 正文。
+const TokenFileName = "token"
 
 // usersTemplate 是首次启动写出的用户表模板：全部是注释，不含任何 token。
 // 只填注释时 hub 读到的表是空的，鉴权退回单 token 模式。
@@ -108,6 +113,62 @@ func EnsureUsersTemplate(dir string) (string, bool, error) {
 		return p, false, err
 	}
 	return p, true, nil
+}
+
+// EnsureToken 返回 <dir>/token 里的单 token：文件不存在或为空时生成 32 位 hex 写进去（0600），
+// 已存在时原样读回不重新生成 —— 重启后 token 不变，也就不会把所有客户端打成 401。
+func EnsureToken(dir string) (string, string, bool, error) {
+	p := filepath.Join(dir, TokenFileName)
+	tok, err := readToken(p)
+	if err != nil {
+		return "", p, false, err
+	}
+	if tok != "" {
+		return tok, p, false, nil
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", p, false, err
+	}
+	if tok, err = randomToken(); err != nil {
+		return "", p, false, err
+	}
+	// O_EXCL：两个进程同时启动时只有一个写成功，另一个读它写的那份。
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if !errors.Is(err, os.ErrExist) {
+			return "", p, false, err
+		}
+		if got, rerr := readToken(p); rerr == nil && got != "" {
+			return got, p, false, nil
+		}
+		return "", p, false, err
+	}
+	defer f.Close()
+	if _, err := f.WriteString(tok); err != nil {
+		return "", p, false, err
+	}
+	return tok, p, true, nil
+}
+
+// readToken 读 token 文件并去掉两端空白；文件不存在时返回 ("", nil)。
+func readToken(p string) (string, error) {
+	b, err := os.ReadFile(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(b)), nil
+}
+
+// randomToken 生成 16 字节随机 token，正文是 32 位小写 hex。
+func randomToken() (string, error) {
+	b := make([]byte, 16)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b), nil
 }
 
 // tokenUser 按 token 找表里的那一条。比较走常数时间，整表扫完不按命中提前退出。

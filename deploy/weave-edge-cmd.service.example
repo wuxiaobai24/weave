@@ -1,0 +1,26 @@
+[Unit]
+Description=weave edge (命令源：轮询一个查询 CLI，把它的会话推给 hub)
+After=network-online.target
+
+[Service]
+# --source cmd 用于读不到会话文件的环境（Android 沙箱、SaaS 里的 agent）。
+# {sid} / {offset} / {limit} 由 weave 自己替换，--offset 续传位点存在
+# %h/.weave-edge/cmd-<harness>.json，所以进程随时重启不会重复也不漏。
+#
+# 把下面的 hub 地址、harness 名与两条命令换成本机实际的：
+ExecStart=%h/.local/bin/weave edge \
+    --hub wss://hub.example.com \
+    --source cmd \
+    --machine phone \
+    --harness minis \
+    --interval 60s \
+    --list-cmd  "some-cli list --json" \
+    --fetch-cmd "some-cli messages --id {sid} --offset {offset} --limit {limit} --json"
+
+# 缺文件不阻止启动；文件里要写成 WEAVE_TOKEN=<token> 才会被读成环境变量。
+EnvironmentFile=-%h/.weave/token
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

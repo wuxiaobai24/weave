@@ -377,3 +377,36 @@ func TestAuthorOfOnlyAfterAuth(t *testing.T) {
 		t.Fatalf("--no-auth = %q %d", a, code)
 	}
 }
+
+// TestEnsureTokenPersists 校验单 token 首次生成后落盘 600、正文是 32 位 hex，
+// 且再次调用读回同一个 token 而不是重新生成 —— 重启后客户端不会被打成 401。
+func TestEnsureTokenPersists(t *testing.T) {
+	dir := t.TempDir()
+	tok, p, created, err := EnsureToken(dir)
+	if err != nil || !created {
+		t.Fatalf("首次生成 = %q %v %v", tok, created, err)
+	}
+	if len(tok) != 32 || strings.Trim(tok, "0123456789abcdef") != "" {
+		t.Fatalf("token = %q，期望 32 位小写 hex", tok)
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		t.Fatalf("token 文件没写出来: %v", err)
+	}
+	if perm := st.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("权限 = %o，期望 600", perm)
+	}
+	again, p2, created2, err := EnsureToken(dir)
+	if err != nil || created2 || again != tok || p2 != p {
+		t.Fatalf("第二次 = %q %v %q %v，期望读回 %q", again, created2, p2, err, tok)
+	}
+	// 手工放进去的值同样优先，不会被覆盖。
+	dir2 := t.TempDir()
+	own := "0123456789abcdef0123456789abcdef"
+	if err := os.WriteFile(filepath.Join(dir2, TokenFileName), []byte(own+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, created3, err := EnsureToken(dir2); err != nil || created3 || got != own {
+		t.Fatalf("已有文件 = %q %v %v，期望原样读回 %q", got, created3, err, own)
+	}
+}

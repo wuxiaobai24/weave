@@ -6,7 +6,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // cmdExport 是 `weave export` 的入口：--list 只算清单，否则打包。

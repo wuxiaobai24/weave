@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/wxb24/weave"
+	"github.com/wuxiaobai24/weave"
 )
 
 // TestPayloadOf 校验 webhook 载荷的字段名与 at 的秒级 RFC3339 形状。
