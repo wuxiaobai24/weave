@@ -203,9 +203,19 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 非 `/v1/*` 的路径由 `web.go` 用 `html/template` 服务端渲染，样式是 `web_tmpl.go` 里的 `webCSS`
 常量内联进 `<style>`，页面不引用任何外部资源（无 CDN、无外链字体、无 JS 库）。
 
+布局：宽屏（≥1080px）左侧是 208px 固定导航栏（brand、5 个导航项、底部版本号），主内容区的
+时间线 / 会话 / wiki 列表是两列 grid；窄屏回到顶部 pill 导航与单列。断点只有 CSS media query，
+没有 JS 探测宽度。搜索页、会话详情、review 详情是 900px 居中的单列阅读版。
+
+首页统计条的四个数字（今日会话、今日事件、活跃 harness、wiki 页数与 draft 数）由
+`web_stats.go` 实时查库，口径是**本地零点**——库里存 UTC，用 SQLite 的
+`date(started_at,'localtime')` 或等价的 UTC 边界换算，不能直接对 UTC 串截日期。
+时间线卡片标题按会话首句改写：`读 …/tickets/t-09/brief.md…` 显示成「票 t-09」，
+`读 …/<名字>/brief.md…` 显示成「任务 <名字>」，其余取前 72 个字符加省略号。
+
 | 页面 | 说明 |
 | --- | --- |
-| `GET /` | 聚合时间线，默认当天（服务器本地时区）按小时分组，`?date=YYYY-MM-DD` 或 `?date=all` 切换 |
+| `GET /` | 仪表盘：顶部统计条 + 卡片流时间线，默认近 3 天（本地时区）按天分组，`?days=1` / `3` / `7` / `0`（全部）切窗口，档位上的数字是同一次聚合的条目数 |
 | `GET /sessions` | 会话列表，支持 `machine` `harness` `since` `limit` `offset` |
 | `GET /s/{id}` | 会话详情：元信息 + 摘要 + 消息流，支持 `limit` `offset` |
 | `GET /search` | 搜索结果页，`q` 必填，服务端把命中词包成 `<mark>` |

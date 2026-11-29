@@ -45,7 +45,7 @@ func get(t *testing.T, srv *Server, target string, mutate func(*http.Request)) (
 	return rec.Code, rec.Header(), rec.Body.String()
 }
 
-// TestWebTimelineRendersToday 校验 `/` 默认当天、含当天会话条目与日期切换。
+// TestWebTimelineRendersToday 校验 `/` 默认近 3 天、含当天会话条目与窗口切换。
 func TestWebTimelineRendersToday(t *testing.T) {
 	srv, id, _ := webServer(t)
 	code, hdr, body := get(t, srv, "/", nil)
@@ -55,22 +55,34 @@ func TestWebTimelineRendersToday(t *testing.T) {
 	if ct := hdr.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
 		t.Fatalf("Content-Type = %q", ct)
 	}
-	for _, want := range []string{`class="sess`, "tl-item", "/s/" + strconv.FormatInt(id, 10), `href="/?date=2026-01-01"`, `href="/?date=all"`} {
+	for _, want := range []string{`class="sess card`, "/s/" + strconv.FormatInt(id, 10),
+		`href="/?days=1"`, `href="/?days=3"`, `href="/?days=7"`, `href="/?days=0"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("GET / 缺 %q", want)
 		}
+	}
+	// 默认档位是「近 3 天」。
+	if sw := switchBlock(body); strings.Count(sw, `class="on"`) != 1 ||
+		!strings.Contains(sw, `class="on" href="/?days=3"`) {
+		t.Fatalf("窗口档位没有只高亮近 3 天: %s", sw)
 	}
 	// 页面不得引用任何外部资源。
 	if m := externalRef.FindAllString(body, -1); len(m) > 0 {
 		t.Fatalf("页面引用了外部资源: %v", m)
 	}
-	// 空日子仍然 200，只是没有条目。
-	code, _, body = get(t, srv, "/?date=2020-01-02", nil)
-	if code != http.StatusOK || strings.Contains(body, `class="sess`) {
-		t.Fatalf("空日子 = %d 有条目=%v", code, strings.Contains(body, `class="sess`))
+	// 全部档位同样能出条目；窗口内没有活动时只出提示。
+	if _, _, body := get(t, srv, "/?days=0", nil); !strings.Contains(body, `class="sess`) {
+		t.Fatal("days=0 没有列出会话")
 	}
-	if code, _, _ := get(t, srv, "/?date=bad", nil); code != http.StatusBadRequest {
-		t.Fatalf("非法 date = %d", code)
+	if _, err := srv.DB.Exec(`UPDATE sessions SET started_at='2000-01-01T00:00:00.000000Z',
+		ended_at='2000-01-01T01:00:00.000000Z'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, body := get(t, srv, "/?days=1", nil); strings.Contains(body, `class="sess`) {
+		t.Fatal("days=1 窗口里不该有 2000 年的会话")
+	}
+	if code, _, _ := get(t, srv, "/?days=bad", nil); code != http.StatusBadRequest {
+		t.Fatalf("非法 days = %d", code)
 	}
 }
 
@@ -273,6 +285,19 @@ func TestWebNavHighlight(t *testing.T) {
 	}
 }
 
+// switchBlock 取出时间线档位那一块，避开导航里的 class="on"。
+func switchBlock(body string) string {
+	i := strings.Index(body, `<div class="switch">`)
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(body[i:], "</div>")
+	if j < 0 {
+		return ""
+	}
+	return body[i : i+j]
+}
+
 // navBlock 取出顶栏 <nav> 里的内容，避开时间线日期切换上的 class="on"。
 func navBlock(body string) string {
 	i := strings.Index(body, "<nav>")
@@ -286,29 +311,29 @@ func navBlock(body string) string {
 	return body[i : i+j]
 }
 
-// TestTitleShort 校验列表里的标题截到 80 字符，详情页保留全文。
-func TestTitleShort(t *testing.T) {
-	short := "短标题"
-	if got := titleShort(short); got != short {
-		t.Fatalf("短标题被改成了 %q", got)
-	}
-	long := strings.Repeat("长", 120)
-	got := titleShort(long)
-	if n := len([]rune(got)); n != webTitleRunes+1 || !strings.HasSuffix(got, "…") {
-		t.Fatalf("截断结果 %d 字符 %q", n, got[len(got)-3:])
-	}
-	// 列表与时间线都不能出现超过上限的标题。
+// TestCardTitleClamp 校验卡片标题在页面上不超过 cardTitleRunes+1 个字符，
+// 详情页仍保留全文。
+func TestCardTitleClamp(t *testing.T) {
+	long := strings.Repeat("长", cardTitleRunes+40)
 	srv, id, _ := webServer(t)
 	if _, err := srv.DB.Exec(`UPDATE sessions SET title=? WHERE id=?`, long, id); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/sessions", "/?date=all"} {
+	for _, path := range []string{"/sessions", "/?days=0"} {
 		_, _, body := get(t, srv, path, nil)
-		for _, m := range regexp.MustCompile(`class="title"><a href="/s/\d+">([^<]*)`).FindAllStringSubmatch(body, -1) {
-			if n := len([]rune(m[1])); n > webTitleRunes+1 {
+		hits := regexp.MustCompile(`class="cname"><a href="/s/\d+">([^<]*)`).FindAllStringSubmatch(body, -1)
+		if len(hits) == 0 {
+			t.Fatalf("%s 没有卡片标题", path)
+		}
+		for _, m := range hits {
+			if n := len([]rune(m[1])); n > cardTitleRunes+1 {
 				t.Fatalf("%s 有 %d 字符的标题 %q", path, n, m[1])
 			}
 		}
+	}
+	_, _, body := get(t, srv, "/s/"+strconv.FormatInt(id, 10), nil)
+	if !strings.Contains(body, long) {
+		t.Fatal("详情页不该截断标题")
 	}
 }
 

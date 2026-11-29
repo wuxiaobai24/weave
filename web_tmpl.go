@@ -24,6 +24,47 @@ pre,code,.sid,.path,.tx,.hunkhead,.no,.sg{font-family:var(--mono)}
 .msg.r-tool>pre,.msg details.tool pre{font-family:var(--mono)}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
+/* 骨架：宽屏左侧固定导航 + 右侧内容列，窄屏回到顶部 pill。 */
+.shell{display:grid;grid-template-columns:minmax(0,1fr);min-height:100vh}
+.col{display:flex;flex-direction:column;min-width:0}
+.sidebar{display:none}
+/* 卡片：时间线、会话列表、wiki、inbox、review 共用一套外观。 */
+.card{
+  position:relative;display:flex;flex-direction:column;gap:8px;min-width:0;
+  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--dim);
+  border-radius:10px;padding:12px 14px;overflow-wrap:anywhere;
+}
+.card:hover{background:var(--panel2)}
+.card.hb-pi{border-left-color:var(--accent)}
+.card.hb-omp{border-left-color:var(--h1)}
+.card.hb-codex{border-left-color:var(--h2)}
+.card.hb-claude{border-left-color:var(--h3)}
+.card.hb-hermes{border-left-color:var(--ok)}
+.card.hb-other{border-left-color:var(--dim)}
+.chead{
+  display:flex;gap:10px;align-items:baseline;min-width:0;
+  font-size:12px;color:var(--dim);padding-bottom:8px;border-bottom:1px solid var(--line);
+}
+.chead .ct{white-space:nowrap;font-family:var(--mono)}
+.chead .cname{flex:1 1 auto;min-width:0;color:var(--ink);font-weight:600;font-size:14px;overflow-wrap:anywhere}
+.chead .cbadge{white-space:nowrap;color:var(--dim)}
+.cbody{
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
+  color:var(--dim);font-size:13px;line-height:1.6;overflow-wrap:anywhere;
+}
+.cfoot{display:flex;gap:10px;align-items:baseline;min-width:0;font-size:12px;color:var(--dim)}
+.cfoot .cmeta{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
+.cfoot .copen{margin-left:auto;white-space:nowrap;color:var(--accent)}
+/* 首页统计条。 */
+.statbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:0 0 16px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;min-width:0}
+.stat .sl{font-size:11px;letter-spacing:.09em;color:var(--dim);text-transform:uppercase}
+.stat .sv{font-size:24px;font-weight:700;line-height:1.25;color:var(--ink)}
+.stat .sn{font-size:11.5px;color:var(--dim);overflow-wrap:anywhere}
+/* 两列卡片流：默认单列，宽屏两列（由文件末尾的 media query 打开）。 */
+.grid2{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+/* 阅读场景（搜索、会话详情、review 详情）保持单列窄版。 */
+.narrow{max-width:900px;margin:0 auto;min-width:0}
 .top{
   display:flex;gap:12px;align-items:center;flex-wrap:wrap;
   padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line);
@@ -78,23 +119,6 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
   font-size:12px;color:var(--accent);letter-spacing:.12em;margin:0 0 6px;
   padding-bottom:4px;border-bottom:1px solid var(--line);
 }
-.row{
-  display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px;
-  padding:6px 8px;border-radius:6px;align-items:baseline;
-  border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent);
-}
-.row:hover{background:var(--panel)}
-.tl-item{
-  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--h2);
-  border-radius:10px;padding:8px 12px;margin:0 0 8px;
-}
-.tl-item:hover{background:var(--panel2)}
-.row .t{color:var(--dim);font-size:12px;white-space:nowrap}
-.row .title{overflow-wrap:anywhere;min-width:0}
-.row .title a{color:var(--ink)}
-.row .title a:hover{color:var(--accent);text-decoration:underline}
-.row .title .sub{color:var(--dim);font-size:12px}
-.row .right{text-align:right;color:var(--dim);font-size:12px;white-space:nowrap}
 .tag{
   display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;
   border:1px solid var(--line);color:var(--dim);margin-right:6px;
@@ -286,19 +310,59 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
   .wrap,.wiki{grid-template-columns:minmax(0,1fr)}
   aside{display:none}
   .wiki .side{display:none}
-  .row{grid-template-columns:max-content minmax(0,1fr);gap:4px 8px}
-  .row .right{grid-column:2;text-align:left}
   .top{padding:8px 12px;gap:8px}
   .top nav{gap:8px;font-size:13px}
+  .top .stats{flex:1 1 100%;margin-left:0;white-space:normal;overflow-wrap:anywhere;font-size:11px}
   h1{font-size:16px}
   .diff>summary{padding:6px 8px}
   .no{padding:0 3px}
   .tx{padding:0 6px}
   .cmt,.cmtform{margin:4px 3px}
 }
+@media (min-width:1080px){
+  .shell{grid-template-columns:208px minmax(0,1fr)}
+  .sidebar{
+    display:flex;flex-direction:column;gap:10px;min-width:0;
+    position:sticky;top:0;height:100vh;overflow-y:auto;
+    padding:16px 14px;background:var(--panel);border-right:1px solid var(--line);
+  }
+  .sidebar .brand{font-size:15px;padding:0 2px}
+  .sidebar .ssearch{display:flex;flex-direction:column;gap:6px;min-width:0}
+  .sidebar .ssearch input{
+    width:100%;min-width:0;padding:6px 9px;border-radius:6px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--ink);font:inherit;font-size:13px;
+  }
+  .sidebar .ssearch button{
+    padding:5px 10px;border-radius:6px;border:1px solid var(--line);
+    background:var(--panel2);color:var(--ink);font:inherit;font-size:13px;cursor:pointer;
+  }
+  .sidebar .ssearch button:hover{border-color:var(--accent);color:var(--accent)}
+  .sidebar .snav{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .sidebar .snav a{
+    display:block;padding:6px 10px;border-radius:6px;color:var(--dim);
+    font-size:13.5px;overflow-wrap:anywhere;
+  }
+  .sidebar .snav a:hover{background:var(--panel2);color:var(--ink);text-decoration:none}
+  .sidebar .snav a.on{
+    background:var(--panel2);color:var(--accent);font-weight:600;
+    box-shadow:inset 2px 0 0 var(--accent);
+  }
+  .sidebar .sfoot{
+    margin-top:auto;padding-top:12px;border-top:1px solid var(--line);
+    display:flex;gap:8px;justify-content:space-between;align-items:center;
+    color:var(--faint);font-size:11px;overflow-wrap:anywhere;
+  }
+  /* 宽屏不再用顶部 pill 导航，导航已在左栏。 */
+  .top{display:none}
+  .layout{max-width:none;padding:24px;grid-template-columns:minmax(0,1fr) 230px;gap:24px}
+  .grid2{grid-template-columns:repeat(2,minmax(0,1fr))}
+  /* wiki 索引的两列卡片需要整幅宽度，最近修改挪到列表下方。 */
+  .wrap{grid-template-columns:minmax(0,1fr)}
+  .wrap .side{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+}
 `
 
-// shellTmpl 是所有页面共用的外框：顶栏搜索框、两列布局、页脚。
+// shellTmpl 是所有页面共用的外框：宽屏左栏导航、窄屏顶栏、内容区与页脚。
 const shellTmpl = `<!DOCTYPE html>
 <html lang="zh" data-theme="{{.Theme}}">
 <head>
@@ -308,6 +372,19 @@ const shellTmpl = `<!DOCTYPE html>
 <style>{{.CSS}}</style>
 </head>
 <body>
+<div class="shell">
+<nav class="sidebar" aria-label="主导航">
+  <a class="brand" href="/">weave</a>
+  <form class="ssearch" method="get" action="/search">
+    <input type="search" name="q" placeholder="搜索全部会话" value="{{.Query}}" aria-label="搜索">
+    <button type="submit">搜索</button>
+  </form>
+  <div class="snav">
+{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}</a>
+{{end}}  </div>
+  <div class="sfoot"><a class="dot" href="/settings" title="主题" aria-label="主题"></a><span>{{.Totals}}</span></div>
+</nav>
+<div class="col">
 <header class="top">
   <a class="brand" href="/">weave</a>
   <form class="search" method="get" action="/search">
@@ -333,26 +410,35 @@ const shellTmpl = `<!DOCTYPE html>
   </aside>
 </div>
 <footer>{{.Totals}}</footer>
+</div>
+</div>
 </body>
 </html>
 `
 
-// timelineTmpl 是聚合时间线的正文。
+// timelineTmpl 是仪表盘正文：统计条 + 窗口档位 + 两列卡片流。
 const timelineTmpl = `{{define "body"}}
 <h1>{{.Label}}</h1>
+<div class="statbar">
+  <div class="stat"><div class="sl">今日会话</div><div class="sv">{{.Stats.Sessions}}</div><div class="sn">{{.Stats.SessNote}}</div></div>
+  <div class="stat"><div class="sl">今日事件</div><div class="sv">{{.Stats.Events}}</div><div class="sn">{{.Stats.EvNote}}</div></div>
+  <div class="stat"><div class="sl">活跃 harness</div><div class="sv">{{.Stats.Harness}}</div><div class="sn">{{.Stats.HarNames}} · {{.Stats.HarNote}}</div></div>
+  <div class="stat"><div class="sl">wiki</div><div class="sv">{{.Stats.Wiki}}</div><div class="sn">{{.Stats.WikiNote}}</div></div>
+</div>
 <div class="switch">
 {{range .Switch}}  <a{{if .Active}} class="on"{{end}} href="{{.Href}}">{{.Label}}</a>
 {{end}}</div>
 {{range .Groups}}<section class="grp">
   <h3>{{.Label}}</h3>
-{{range .Items}}  <div class="sess row tl-item">
-    <div class="t">{{.T}}</div>
-    <div class="title"><a href="/s/{{.ID}}">{{.Title}}</a>
-      <div class="sub"><span class="tag">{{.Machine}}</span><span class="tag p{{hclass .Harness}}">{{.Harness}}</span></div></div>
-    <div class="right">{{.NMsg}} 条</div>
-  </div>
-{{end}}</section>
-{{else}}<p class="empty">这一天没有活动。</p>
+  <div class="grid2">
+{{range .Items}}    <div class="sess card{{.Bar}}">
+      <div class="chead"><span class="ct">{{.T}}</span><span class="cname"><a href="/s/{{.ID}}">{{.Title}}</a></span><span class="cbadge">{{.Harness}} · {{.NMsg}} 条</span></div>
+      <div class="cbody">{{.Body}}</div>
+      <div class="cfoot"><span class="cmeta">{{.Machine}} · {{with .Model}}{{.}}{{else}}—{{end}} · {{.Dur}}</span><a class="copen" href="/s/{{.ID}}">打开 →</a></div>
+    </div>
+{{end}}  </div>
+</section>
+{{else}}<p class="empty">这个窗口没有活动。</p>
 {{end}}
 {{if .Truncated}}<p class="empty">条目已达单次渲染上限，只显示最近的部分；用 <a href="/sessions">会话列表</a> 翻页看全部。</p>
 {{end}}
@@ -370,14 +456,14 @@ const sessionsTmpl = `{{define "body"}}
   <label>since<input name="since" value="{{.Since}}" size="8" placeholder="7d / 24h"></label>
   <button type="submit">过滤</button>
 </form>
-{{range .Rows}}<div class="sess row">
-  <div class="t">{{.TS}}</div>
-  <div class="title"><a href="/s/{{.ID}}">{{.Title}}</a>
-    <div class="sub"><span class="tag">{{.Machine}}</span><span class="tag p{{hclass .Harness}}">{{.Harness}}</span>{{with .Model}}<span class="tag">{{.}}</span>{{end}}</div></div>
-  <div class="right">{{.NMsg}} 条</div>
+<div class="grid2">
+{{range .Rows}}<div class="sess card{{.Card.Bar}}">
+  <div class="chead"><span class="ct">{{.Card.T}}</span><span class="cname"><a href="/s/{{.Card.ID}}">{{.Card.Title}}</a></span><span class="cbadge">{{.Card.Harness}} · {{.Card.NMsg}} 条</span></div>
+  <div class="cbody">{{.Card.Body}}</div>
+  <div class="cfoot"><span class="cmeta">{{.Card.Machine}} · {{with .Card.Model}}{{.}}{{else}}—{{end}} · {{.Card.Dur}}</span><a class="copen" href="/s/{{.Card.ID}}">打开 →</a></div>
 </div>
 {{else}}<p class="empty">没有符合条件的会话。</p>
-{{end}}
+{{end}}</div>
 <div class="pager">
 {{if .Prev}}  <a href="{{.Prev}}">← 上一页</a>{{else}}  <span class="muted">← 上一页</span>{{end}}
   <span class="muted">offset {{.Offset}}</span>
@@ -387,6 +473,7 @@ const sessionsTmpl = `{{define "body"}}
 
 // sessionTmpl 是会话详情的正文。
 const sessionTmpl = `{{define "body"}}
+<div class="narrow">
 <h1>{{.S.Title}}</h1>
 <section class="box">
   <dl class="kv">
@@ -419,10 +506,12 @@ const sessionTmpl = `{{define "body"}}
   <span class="muted">offset {{.Offset}}</span>
 {{if .Next}}  <a href="{{.Next}}">下一页 →</a>{{else}}  <span class="muted">下一页 →</span>{{end}}
 </div>
+</div>
 {{end}}`
 
 // searchTmpl 是搜索结果的正文。
 const searchTmpl = `{{define "body"}}
+<div class="narrow">
 <h1>搜索{{with .Query}} <span class="n">「{{.}}」</span>{{end}}</h1>
 <form class="filters" method="get" action="/search">
   <label>关键词<input name="q" value="{{.Query}}" size="16"></label>
@@ -443,6 +532,7 @@ const searchTmpl = `{{define "body"}}
   <span class="muted">offset {{.Offset}}</span>
 {{if .Next}}  <a href="{{.Next}}">下一页 →</a>{{else}}  <span class="muted">下一页 →</span>{{end}}
 </div>
+</div>
 {{end}}`
 
 // wikiIndexTmpl 是 /wiki 的正文：按目录分组的页面树 + 最近修改。
@@ -452,13 +542,14 @@ const wikiIndexTmpl = `{{define "body"}}
 <h1>wiki <span class="n">共 {{.Total}} 页</span></h1>
 {{range .Groups}}<section class="grp">
   <h3>{{.Dir}}</h3>
-{{range .Pages}}  <div class="sess row">
-    <div class="t">{{.Updated}}</div>
-    <div class="title"><a href="/wiki/{{.Path}}">{{.Title}}</a>{{if .Draft}} <span class="tag draft">未验证</span>{{end}}
-      <div class="sub">{{.Path}}</div></div>
-    <div class="right">{{.Status}}</div>
-  </div>
-{{end}}</section>
+  <div class="grid2">
+{{range .Pages}}    <div class="sess card">
+      <div class="chead"><span class="ct">{{.Updated}}</span><span class="cname"><a href="/wiki/{{.Path}}">{{.Title}}</a>{{if .Draft}} <span class="tag draft">未验证</span>{{end}}</span></div>
+      <div class="cbody">{{.Path}}</div>
+      <div class="cfoot"><span class="copen">{{.Status}}</span></div>
+    </div>
+{{end}}  </div>
+</section>
 {{else}}<p class="empty">wiki 还是空的。用 <code>weave wiki write</code> 写第一页。</p>
 {{end}}
 </div>
@@ -510,7 +601,7 @@ const wikiPageTmpl = `{{define "body"}}
 const reviewsTmpl = `{{define "body"}}
 <h1>review <span class="n">共 {{.Total}} 条</span></h1>
 {{if .Rows}}<ul class="rvlist">
-{{range .Rows}}  <li class="{{.Status}}">
+{{range .Rows}}  <li class="{{.Status}} card">
     <div class="rvhead">
       <a href="/review/{{.ID}}">{{.ID}}</a>
       <span class="badge {{.Status}}">{{.Status}}</span>
@@ -529,6 +620,7 @@ const reviewsTmpl = `{{define "body"}}
 
 // reviewTmpl 是 /review/{id} 的正文：分文件 diff、行内批注、底部提交区。
 const reviewTmpl = `{{define "body"}}
+<div class="narrow">
 <h1>review {{.ID}} <span class="badge {{.Status}}">{{.Status}}</span> <span class="badge {{.Verdict}}">{{.Verdict}}</span></h1>
 <section class="box">
   <dl class="kv">
@@ -608,7 +700,8 @@ const reviewTmpl = `{{define "body"}}
     <div><button type="submit">提交 review</button></div>
   </form>
 </section>
-{{end}}{{end}}`
+{{end}}</div>
+{{end}}`
 
 // inboxTmpl 是 /inbox 的正文：「需要你」置顶，「通知」其次，已读折叠在页尾。
 const inboxTmpl = `{{define "body"}}
@@ -616,7 +709,7 @@ const inboxTmpl = `{{define "body"}}
 {{if .Error}}<p class="empty err" style="color:var(--bad)">{{.Error}}</p>
 {{end}}<h2>需要你 · {{len .Action}}</h2>
 {{if .Action}}<ul class="inbox">
-{{range .Action}}  <li class="action">
+{{range .Action}}  <li class="action card">
     <div class="ihead"><span class="sender">{{.Sender}}</span><span class="when">{{.When}}</span><span class="badge action">{{.Kind}}</span></div>
     <div class="ibody">{{.Body}}</div>
 {{if .RefPage}}    <div class="iref"><a href="/wiki/{{.RefPage}}">wiki · {{.RefPage}}</a></div>
@@ -633,7 +726,7 @@ const inboxTmpl = `{{define "body"}}
 {{end}}
 <h2>通知 · {{len .Note}}</h2>
 {{if .Note}}<ul class="inbox">
-{{range .Note}}  <li class="note">
+{{range .Note}}  <li class="note card">
     <div class="ihead"><span class="sender">{{.Sender}}</span><span class="when">{{.When}}</span><span class="badge note">{{.Kind}}</span></div>
     <div class="ibody">{{.Body}}</div>
 {{if .RefPage}}    <div class="iref"><a href="/wiki/{{.RefPage}}">wiki · {{.RefPage}}</a></div>

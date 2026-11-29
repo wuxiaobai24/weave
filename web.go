@@ -28,8 +28,6 @@ const (
 	webTimelineLimit = 300
 	// foldLines 是消息正文超过多少行开始折叠。
 	foldLines = 40
-	// webTitleRunes 是列表与时间线里的标题长度上限。
-	webTitleRunes = 80
 )
 
 // tokenEqual 常数时间比较两个令牌。
@@ -162,6 +160,8 @@ type pageCommon struct {
 	Nav    []navItem
 	Stats  string
 	Side   []machineView
+	// Version 是左栏底部的版本号。
+	Version string
 	// Theme 是本次渲染的主题名，写进 <html data-theme>。
 	Theme string
 	// CSS 是 baseCSS + 本次主题变量块，内联进 <style>。
@@ -216,7 +216,8 @@ func navFor(r *http.Request) []navItem {
 
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
-	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r), Side: s.machines(ctx)}
+	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r),
+		Side: s.machines(ctx), Version: Version}
 	c.Theme, c.CSS = themeFields(r)
 	if r != nil {
 		c.Query = r.URL.Query().Get("q")
@@ -260,13 +261,6 @@ func (s *Server) renderError(ctx context.Context, w http.ResponseWriter, status 
 	s.render(w, status, webTmplError, notFoundPage{pageCommon: s.common(ctx, nil, title), Message: msg})
 }
 
-// navLink 是时间线顶部的日期切换项。
-type navLink struct {
-	Label  string
-	Href   string
-	Active bool
-}
-
 // machineView 是侧栏里的一台机器。
 type machineView struct {
 	Machine  string
@@ -307,117 +301,134 @@ func dayRange(day time.Time) (string, string) {
 	return from.UTC().Format(tsLayout), from.AddDate(0, 0, 1).UTC().Format(tsLayout)
 }
 
-// timelineRow 是时间线的一行。
+// timelineRow 是时间线里的一行卡片。
 type timelineRow struct {
-	ID      int64
-	T       string
-	Machine string
-	Harness string
-	Title   string
-	NMsg    int
+	cardView
 }
 
-// timelineGroup 是按小时聚集的一组行。
+// timelineGroup 是按天聚集的一组卡片。
 type timelineGroup struct {
 	Label string
 	Items []timelineRow
+}
+
+// dayWindow 是时间线顶部的一个档位按钮。
+type dayWindow struct {
+	Label  string
+	Href   string
+	Active bool
 }
 
 // timelinePage 是聚合时间线页面。
 type timelinePage struct {
 	pageCommon
 	Groups    []timelineGroup
-	Switch    []navLink
-	Day       string
+	Switch    []dayWindow
 	Label     string
 	Empty     bool
 	Truncated bool
+	Stats     statsView
 }
 
-// handleWebTimeline 渲染 `/`：默认当天，按小时分组。
+// handleWebTimeline 渲染 `/`：默认近 3 天，按天分组，顶部带统计条。
 func (s *Server) handleWebTimeline(ctx context.Context, w http.ResponseWriter, r *http.Request) {
 	now := s.now()
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
-	yesterday := today.AddDate(0, 0, -1)
-	day, all := today, false
-	if v := queryValue(r, "date"); v != "" {
-		if v == "all" {
-			all = true
-		} else {
-			d, err := time.ParseInLocation("2006-01-02", v, time.Local)
-			if err != nil {
-				s.renderError(ctx, w, http.StatusBadRequest, "date 必须是 YYYY-MM-DD 或 all")
-				return
-			}
-			day = d
-		}
+	days, err := parseDays(queryValue(r, "days"))
+	if err != nil {
+		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
+		return
 	}
-
-	from, to := "", "9999"
-	if !all {
-		from, to = dayRange(day)
+	st, err := queryWebStats(ctx, s.DB, now)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	items, err := Timeline(ctx, s.DB, from, to, webTimelineLimit)
+	counts, err := queryWebCounts(ctx, s.DB, now, webWindows)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	items, err := queryWebTimeline(ctx, s.DB, now, days, webTimelineLimit)
 	if err != nil {
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
 		return
 	}
 
-	p := timelinePage{
-		pageCommon: s.common(ctx, r, "时间线"),
-		Day:        day.Format("2006-01-02"),
-		Label:      day.Format("2006-01-02"),
-		Switch: []navLink{
-			{"今天", "/?date=" + today.Format("2006-01-02"), !all && day.Equal(today)},
-			{"昨天", "/?date=" + yesterday.Format("2006-01-02"), !all && day.Equal(yesterday)},
-			{"全部", "/?date=all", all},
-		},
+	p := timelinePage{pageCommon: s.common(ctx, r, "时间线"), Label: windowLabel(days),
+		Stats: statsViewOf(st)}
+	// 档位按天数列出，末尾补上「全部」；数字与当前窗口来自同一次聚合。
+	for i, d := range webWindows {
+		p.Switch = append(p.Switch, dayWindow{Label: fmt.Sprintf("%s · %d", windowLabel(d), counts[i+1]),
+			Href: "/?days=" + strconv.Itoa(d), Active: d == days})
 	}
-	if all {
-		p.Label = "全部活动"
-		p.Day = "all"
-	}
-	p.Groups = groupTimeline(items, all)
+	p.Switch = append(p.Switch, dayWindow{Label: fmt.Sprintf("%s · %d", windowLabel(0), counts[0]),
+		Href: "/?days=0", Active: days == 0})
+	p.Groups = groupTimeline(items, now)
 	p.Empty = len(p.Groups) == 0
 	p.Truncated = len(items) >= webTimelineLimit
 	s.render(w, http.StatusOK, webTmplTimeline, p)
 }
 
-// groupTimeline 按小时把时间线聚起来；all 为真时标签带上日期。
-func groupTimeline(items []TimelineItem, all bool) []timelineGroup {
+// groupTimeline 按本地日期把卡片聚起来，同一天内保持时间倒序。
+func groupTimeline(items []webTimelineRow, now time.Time) []timelineGroup {
+	today := localMidnight(now)
 	var (
 		out    []timelineGroup
 		curKey string
 	)
 	for _, it := range items {
-		key, label, clock := "unknown", "时间未知", ""
+		clock, key, label := "", "unknown", "时间未知"
 		if t, ok := parseTSLocal(it.TS); ok {
-			clock, key, label = t.Format("15:04"), t.Format("2006010215"), t.Format("15:00")
-			if all {
-				label = t.Format("01-02 15:00")
-			}
+			clock = t.Format("15:04")
+			key = t.Format("2006-01-02")
+			label = dayLabel(t, today)
 		}
 		if len(out) == 0 || key != curKey {
 			out = append(out, timelineGroup{Label: label})
 			curKey = key
 		}
 		out[len(out)-1].Items = append(out[len(out)-1].Items, timelineRow{
-			ID: it.ID, T: clock, Machine: it.Machine, Harness: it.Harness,
-			Title: titleShort(it.Title), NMsg: it.NMsg,
+			newCard(it.ID, clock, it.Title, it.Machine, it.Harness, it.Model,
+				it.Started, it.Ended, it.NMsg),
 		})
 	}
 	return out
 }
 
-// sessionRow 是会话列表的一行。
+// statsView 是首页统计条的四个格子。
+type statsView struct {
+	Sessions int
+	SessNote string
+	Events   int
+	EvNote   string
+	Harness  int
+	HarNames string
+	HarNote  string
+	Wiki     int
+	WikiNote string
+}
+
+// statsViewOf 把查询结果摆成四个格子的文案，数字旁标注口径。
+func statsViewOf(st webStats) statsView {
+	names := "暂无"
+	if len(st.Harnesses) > 0 {
+		names = strings.Join(st.Harnesses, " · ")
+	}
+	if st.ActiveHarness > len(st.Harnesses) {
+		names += fmt.Sprintf(" +%d", st.ActiveHarness-len(st.Harnesses))
+	}
+	return statsView{
+		Sessions: st.TodaySessions, SessNote: "今日 00:00 起",
+		Events: st.TodayEvents, EvNote: "今日 00:00 起",
+		Harness: st.ActiveHarness, HarNames: names,
+		HarNote: fmt.Sprintf("近 %d 天出现过", harnessDays),
+		Wiki:    st.WikiPages, WikiNote: fmt.Sprintf("其中 draft %d", st.WikiDrafts),
+	}
+}
+
+// sessionRow 是会话列表里的一张卡片。
 type sessionRow struct {
-	ID      int64
-	TS      string
-	Machine string
-	Harness string
-	Title   string
-	Model   string
-	NMsg    int
+	Card cardView
 }
 
 // sessionsPage 是会话列表页面。
@@ -479,8 +490,8 @@ func (s *Server) handleWebSessions(ctx context.Context, w http.ResponseWriter, r
 		Offset:     offset,
 	}
 	for _, it := range list {
-		p.Rows = append(p.Rows, sessionRow{ID: it.ID, TS: fmtTS(it.StartedAt), Machine: it.Machine,
-			Harness: it.Harness, Title: titleShort(it.Title), Model: it.Model, NMsg: it.NMsg})
+		p.Rows = append(p.Rows, sessionRow{newCard(it.ID, fmtTS(it.StartedAt), it.Title,
+			it.Machine, it.Harness, it.Model, it.StartedAt, it.EndedAt, it.NMsg)})
 	}
 	p.Prev = pageHref("/sessions", r.URL.Query(), offset-limit, offset > 0)
 	p.Next = pageHref("/sessions", r.URL.Query(), offset+limit, offset+len(list) < total)
@@ -574,14 +585,6 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 	p.Prev = pageHref("/s/"+strconv.FormatInt(id, 10), r.URL.Query(), offset-limit, offset > 0)
 	p.Next = pageHref("/s/"+strconv.FormatInt(id, 10), r.URL.Query(), offset+limit, offset+len(evs) < sess.NMsg)
 	s.render(w, http.StatusOK, webTmplSession, p)
-}
-
-// titleShort 把列表里的标题截到 80 个字符，超出部分用省略号收尾；详情页不受影响。
-func titleShort(s string) string {
-	if len([]rune(s)) <= webTitleRunes {
-		return s
-	}
-	return strings.TrimRight(cutRunes(s, webTitleRunes), " \t") + "…"
 }
 
 // sessionSummary 取首条用户消息做摘要，取不到返回空。
