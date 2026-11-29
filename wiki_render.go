@@ -189,6 +189,8 @@ type wikiDetailPage struct {
 	Marks map[string]int
 	// MarksJSON 是 Marks 的 JSON 形态，直接写进 data-marks。
 	MarksJSON template.JS
+	// HistoryURL 是页面的历史页地址，空串表示该文件只有一个 commit、不露出入口。
+	HistoryURL string
 }
 
 // wikiThreadView 是页尾一条批注线程：同一段落下的顶层批注与它们的回复。

@@ -322,6 +322,13 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 .diff>summary .stat .a{color:var(--ok)}
 .diff>summary .stat .d{color:var(--bad)}
 .diffbody{border-top:1px solid var(--line)}
+.hist{float:right;font-size:12px;font-weight:400;color:var(--accent);text-decoration:none;white-space:nowrap}
+.hist:hover{text-decoration:underline}
+.hlog>summary{cursor:pointer;padding:8px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:13px;overflow-wrap:anywhere}
+.hlog>summary::marker{content:""}
+.hlog>summary::-webkit-details-marker{display:none}
+.hlog>summary .hsub{color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.hlog>summary .hwhen{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
 .flines{--cols:max-content max-content max-content minmax(0,1fr) max-content;display:grid;grid-template-columns:var(--cols)}
 .hunkhead{grid-column:1/-1;background:var(--panel2);color:var(--dim);padding:4px 10px;font-size:12px;white-space:pre;overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .lnrep{grid-column:1/-1;min-width:0}
@@ -668,7 +675,7 @@ const wikiIndexTmpl = `{{define "body"}}
 const wikiPageTmpl = `{{define "body"}}
 <div class="wiki"{{if .LoggedIn}} data-comment-url="{{.CommentURL}}" data-csrf="{{.CSRF}}" data-marks="{{.MarksJSON}}"{{end}}>
 <div>
-<h1>{{.Title}}</h1>
+<h1>{{.Title}}{{with .HistoryURL}}<a class="hist" href="{{.}}">历史 →</a>{{end}}</h1>
 <p class="muted"><span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
 {{if .Draft}}<p class="unverified">此页未标注来源，结论未经对话验证。</p>{{end}}
 <article class="box md">{{.Body}}</article>
@@ -769,6 +776,36 @@ const wikiPageTmpl = `{{define "body"}}
   <ul><li class="n">hash {{.Hash}}</li></ul></section>
 </div>
 </div>
+{{end}}`
+
+// wikiHistoryTmpl 是 /wiki/{path}/history 的正文：commit 列表，点开渲染该 commit 对本文件的 diff。
+const wikiHistoryTmpl = `{{define "body"}}
+<div class="narrow">
+<h1>{{.Title}} <span class="n">历史 · {{.Total}} 次提交</span></h1>
+<p class="muted"><a href="/wiki/{{.Path}}">← 回到 {{.Path}}</a></p>
+{{range .Commits}}<details class="diff hlog">
+  <summary>
+    <span class="ref">{{.Short}}</span>
+    <span class="hsub">{{.Subject}}</span>
+    <span class="stat"><span class="a">+{{.Add}}</span> <span class="d">−{{.Del}}</span></span>
+    <span>{{.Author}}</span>
+    <span class="hwhen">{{.When}}</span>
+  </summary>
+  <div class="diffbody">
+{{if .Empty}}    <p class="empty" style="margin:8px">这个 commit 对该文件没有内容行（重命名或权限变更）。</p>
+{{else}}    <div class="flines">
+{{range .Diff}}{{range .Hunks}}      <div class="hunkhead">{{.Header}}</div>
+{{range .Lines}}      <div class="lnrep {{.Class}}">
+        <span class="no">{{if .Old}}{{.Old}}</span>{{end}}
+        <span class="no">{{if .New}}{{.New}}</span>{{end}}
+        <span class="sg">{{.Sign}}</span>
+        <span class="tx">{{.Text}}</span>
+      </div>
+{{end}}{{end}}{{end}}    </div>
+{{end}}  </div>
+</details>
+{{else}}<p class="empty">这个文件还没有提交记录。</p>
+{{end}}</div>
 {{end}}`
 
 // reviewsTmpl 是 /reviews 的正文。
@@ -1008,17 +1045,18 @@ func mustTmpl(body string) *template.Template {
 }
 
 var (
-	webTmplTimeline  = mustTmpl(timelineTmpl)
-	webTmplSessions  = mustTmpl(sessionsTmpl)
-	webTmplSession   = mustTmpl(segTmpl + sessionTmpl)
-	webTmplSearch    = mustTmpl(searchTmpl)
-	webTmplError     = mustTmpl(errTmpl)
-	webTmplWikiIndex = mustTmpl(wikiIndexTmpl)
-	webTmplWikiPage  = mustTmpl(wikiPageTmpl)
-	webTmplReviews   = mustTmpl(reviewsTmpl)
-	webTmplReview    = mustTmpl(reviewTmpl)
-	webTmplInbox     = mustTmpl(inboxTmpl)
-	webTmplArtifacts = mustTmpl(artifactsTmpl)
-	webTmplSettings  = mustTmpl(settingsTmpl)
-	webTmplLogin     = template.Must(template.New("login").Parse(loginTmpl))
+	webTmplTimeline    = mustTmpl(timelineTmpl)
+	webTmplSessions    = mustTmpl(sessionsTmpl)
+	webTmplSession     = mustTmpl(segTmpl + sessionTmpl)
+	webTmplSearch      = mustTmpl(searchTmpl)
+	webTmplError       = mustTmpl(errTmpl)
+	webTmplWikiIndex   = mustTmpl(wikiIndexTmpl)
+	webTmplWikiPage    = mustTmpl(wikiPageTmpl)
+	webTmplWikiHistory = mustTmpl(segTmpl + wikiHistoryTmpl)
+	webTmplReviews     = mustTmpl(reviewsTmpl)
+	webTmplReview      = mustTmpl(reviewTmpl)
+	webTmplInbox       = mustTmpl(inboxTmpl)
+	webTmplArtifacts   = mustTmpl(artifactsTmpl)
+	webTmplSettings    = mustTmpl(settingsTmpl)
+	webTmplLogin       = template.Must(template.New("login").Parse(loginTmpl))
 )

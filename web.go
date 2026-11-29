@@ -125,6 +125,10 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 			s.handleWebReview(ctx, w, r)
 			return
 		}
+		if p, ok := wikiHistoryPath(r.URL.Path); ok {
+			s.handleWikiHistory(ctx, w, r, p)
+			return
+		}
 		if p, ok := wikiPath(r.URL.Path); ok {
 			if r.Method == http.MethodPost {
 				if strings.HasSuffix(r.URL.Path, wikiResolveSuffix) {

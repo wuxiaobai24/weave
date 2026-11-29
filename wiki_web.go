@@ -125,6 +125,7 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 		Updated:    fmtTS(pg.UpdatedAt),
 		UpdatedBy:  pg.UpdatedBy,
 		Hash:       pg.Hash,
+		HistoryURL: s.wikiHistoryURL(pg.Path),
 	}
 	for _, l := range pg.Back {
 		v.Backlinks = append(v.Backlinks, wikiLinkView{Path: l.From, Anchor: l.Anchor, Kind: l.Kind,
