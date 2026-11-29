@@ -17,7 +17,7 @@ func cmdWiki(args []string) error {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild|lint|comment|comments> ...")
+		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild|lint|publish|comment|comments> ...")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -35,6 +35,8 @@ func cmdWiki(args []string) error {
 		return wikiRebuild(rest)
 	case "lint":
 		return wikiLint(rest)
+	case "publish":
+		return wikiPublish(rest)
 	case "comment":
 		return cmdWikiComment(rest)
 	case "comments":
@@ -320,6 +322,59 @@ func wikiLs(args []string) error {
 	}
 	fmt.Printf("\n共 %d 页\n", len(items))
 	return nil
+}
+
+// wikiPublish 把 draft 发出去：只改状态，不动正文与 git。
+// --all 时逐条打印，--prefix 收窄范围。
+func wikiPublish(args []string) error {
+	fs := newFlags("wiki publish")
+	all := fs.Bool("all", false, "发布全部 draft")
+	prefix := fs.String("prefix", "", "--all 时只看某个目录前缀")
+	data := fs.String("data", "", "数据目录")
+	dbPath := fs.String("db", "", "库文件路径")
+	if err := fs.Parse(permute(fs, args)); err != nil {
+		return err
+	}
+	if !*all && fs.NArg() < 1 {
+		return fmt.Errorf("用法: weave wiki publish <path> | --all [--prefix topics/]")
+	}
+	if *all && fs.NArg() > 0 {
+		return fmt.Errorf("--all 与页面路径二选一")
+	}
+	w, closer, err := openWiki(dataFlag(*data), *dbPath)
+	if err != nil {
+		return err
+	}
+	defer closer()
+	if !*all {
+		res, err := w.Publish(fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		reportPublish(res)
+		return nil
+	}
+	list, err := w.PublishPrefix(*prefix)
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		fmt.Println("没有待发布的页面")
+		return nil
+	}
+	for _, res := range list {
+		reportPublish(res)
+	}
+	fmt.Printf("\n共发布 %d 页\n", len(list))
+	return nil
+}
+
+// reportPublish 打印一页的发布结果；仍无 sources 的提示走 stderr，不污染批量输出。
+func reportPublish(res weave.PublishResult) {
+	fmt.Printf("published %s  %s -> %s\n", res.Path, res.From, weave.PageStatusPublished)
+	if res.NoSources {
+		fmt.Fprintln(os.Stderr, "warn: 该页仍无 sources，结论未经对话验证")
+	}
 }
 
 func wikiRebuild(args []string) error {

@@ -1,6 +1,8 @@
 package weave
 
 import (
+	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -231,5 +233,216 @@ func TestWikiExtract(t *testing.T) {
 	_, _, body := get(t, srv, "/wiki", nil)
 	if m := regexp.MustCompile(`\{\{[^}]*\}\}`).FindString(body); m != "" {
 		t.Fatalf("页面残留模板占位符 %q", m)
+	}
+}
+
+// draftPage 在临时 wiki 里写一页无 sources 的页面，返回它落成的 draft。
+func draftPage(t *testing.T, srv *Server, data, p string) {
+	t.Helper()
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	res, err := w.Write(WriteOpts{Path: p, Body: "# " + p + "\n\n没有 sources 的正文。\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != PageStatusDraft {
+		t.Fatalf("%s 写入后状态 = %q，期望 draft", p, res.Status)
+	}
+}
+
+// publishBaseline 把铺场页面自带的 draft 先发出去，让后续断言只看到本用例写的那几页。
+// wikiWebServer 的两页没有 sources，写入时同样是 draft。
+func publishBaseline(t *testing.T, srv *Server, data string) {
+	t.Helper()
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	if _, err := w.PublishPrefix(""); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.CountDrafts(); n != 0 {
+		t.Fatalf("铺场后还剩 %d 页 draft", n)
+	}
+}
+
+// TestWikiPublishOnlyChangesStatus 校验发布只改 pages.status，正文与 git 都不动。
+func TestWikiPublishOnlyChangesStatus(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	publishBaseline(t, srv, data)
+	draftPage(t, srv, data, "topics/p1.md")
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	before, err := w.readFile("topics/p1.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := w.Publish("topics/p1.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Published || res.From != PageStatusDraft || !res.NoSources {
+		t.Fatalf("发布结果 = %+v", res)
+	}
+	after, err := w.readFile("topics/p1.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatal("发布改了正文")
+	}
+	if got := w.storedStatus("topics/p1.md"); got != PageStatusPublished {
+		t.Fatalf("发布后 storedStatus = %q", got)
+	}
+	if n := w.CountDrafts(); n != 0 {
+		t.Fatalf("发布后 draft 数 = %d，期望 0", n)
+	}
+}
+
+// TestWikiPublishMissing 校验发布不存在的页面返回 ErrPageNotFound。
+func TestWikiPublishMissing(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	if _, err := w.Publish("topics/nope.md"); err == nil || !strings.Contains(err.Error(), "page not found") {
+		t.Fatalf("发布缺失页 error = %v", err)
+	}
+}
+
+// TestWikiPublishPrefix 校验 --all 只发 draft，prefix 收窄范围。
+func TestWikiPublishPrefix(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	publishBaseline(t, srv, data)
+	draftPage(t, srv, data, "topics/a1.md")
+	draftPage(t, srv, data, "topics/a2.md")
+	draftPage(t, srv, data, "projects/b1.md")
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	list, err := w.PublishPrefix("topics/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("prefix 发布 %d 页，期望 2", len(list))
+	}
+	if got := w.storedStatus("projects/b1.md"); got != PageStatusDraft {
+		t.Fatalf("prefix 之外的页被发了: %q", got)
+	}
+	rest, err := w.PublishPrefix("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rest) != 1 || rest[0].Path != "projects/b1.md" {
+		t.Fatalf("全量发布 = %+v", rest)
+	}
+}
+
+// TestWikiDelete 校验删除清掉文件、git 里留 commit、索引里不留行。
+func TestWikiDelete(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	draftPage(t, srv, data, "topics/gone.md")
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	if err := w.Delete("topics/gone.md"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(WikiDir(data), "topics", "gone.md")); !os.IsNotExist(err) {
+		t.Fatalf("文件还在: %v", err)
+	}
+	logs := gitLog(t, WikiDir(data), 1)
+	if len(logs) == 0 || !strings.Contains(logs[0], "delete topics/gone.md") {
+		t.Fatalf("git log = %v", logs)
+	}
+	var n int
+	if err := srv.DB.QueryRow(`SELECT COUNT(*) FROM pages WHERE path='topics/gone.md'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("索引里还留着 %d 行", n)
+	}
+	if _, err := w.Read("topics/gone.md"); err == nil {
+		t.Fatal("删除后还能读到这一页")
+	}
+}
+
+// TestWikiIndexDraftsOnly 校验 ?status=draft 只列 draft，标题带条数，卡片有两个动作按钮。
+func TestWikiIndexDraftsOnly(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	publishBaseline(t, srv, data)
+	draftPage(t, srv, data, "topics/loose.md")
+	code, _, body := get(t, srv, "/wiki?status=draft", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /wiki?status=draft = %d", code)
+	}
+	for _, want := range []string{
+		"待确认 <span class=\"n\">· 1</span>",
+		"/wiki/topics/loose.md/publish", "/wiki/topics/loose.md/delete",
+		`data-confirm="`, "confirm(",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("/wiki?status=draft 缺 %q", want)
+		}
+	}
+	// published 页不该出现在待确认列表里。
+	if strings.Contains(body, "/wiki/topics/nginx-502.md/publish") {
+		t.Fatal("待确认列表里混进了 published 页")
+	}
+	// 全部页面视图不出动作按钮。
+	_, _, all := get(t, srv, "/wiki", nil)
+	if strings.Contains(all, "/publish") {
+		t.Fatal("全部页面视图不该出现发布按钮")
+	}
+}
+
+// TestWikiNavDraftBadge 校验导航角标带 draft 数字，清零后不再出现。
+func TestWikiNavDraftBadge(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	_, _, body := get(t, srv, "/wiki", nil)
+	if !strings.Contains(body, `<a class="on" href="/wiki">wiki<span class="nb">2</span></a>`) {
+		t.Fatalf("/wiki 导航角标缺失")
+	}
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	if _, err := w.PublishPrefix(""); err != nil {
+		t.Fatal(err)
+	}
+	_, _, body = get(t, srv, "/wiki", nil)
+	if strings.Contains(body, `<span class="nb">`) {
+		t.Fatal("draft 清零后导航角标还在")
+	}
+}
+
+// TestWikiPublishPost 校验 POST 发布：CSRF 拦得住，通过后 302 回待确认列表。
+func TestWikiPublishPost(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	draftPage(t, srv, data, "topics/loose.md")
+	target := "/wiki/topics/loose.md/publish"
+
+	if code, _, _ := postRaw(t, srv, target, url.Values{}, ""); code != http.StatusForbidden {
+		t.Fatalf("无令牌 = %d，期望 403", code)
+	}
+	code, hdr, _ := postRaw(t, srv, target, withCSRFValues(srv, nil), "")
+	if code != http.StatusFound {
+		t.Fatalf("带令牌 = %d，期望 302", code)
+	}
+	if loc := hdr.Get("Location"); !strings.HasPrefix(loc, "/wiki?status=draft") {
+		t.Fatalf("Location = %q", loc)
+	}
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	if got := w.storedStatus("topics/loose.md"); got != PageStatusPublished {
+		t.Fatalf("POST 后状态 = %q", got)
+	}
+}
+
+// TestWikiDeletePost 校验 POST 删除：CSRF 拦得住，通过后文件与索引一起消失。
+func TestWikiDeletePost(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	draftPage(t, srv, data, "topics/gone.md")
+	target := "/wiki/topics/gone.md/delete"
+
+	if code, _, _ := postRaw(t, srv, target, url.Values{}, ""); code != http.StatusForbidden {
+		t.Fatalf("无令牌 = %d，期望 403", code)
+	}
+	code, hdr, _ := postRaw(t, srv, target, withCSRFValues(srv, nil), "")
+	if code != http.StatusFound || !strings.HasPrefix(hdr.Get("Location"), "/wiki?status=draft") {
+		t.Fatalf("删除 = %d %q", code, hdr.Get("Location"))
+	}
+	if _, err := os.Stat(filepath.Join(WikiDir(data), "topics", "gone.md")); !os.IsNotExist(err) {
+		t.Fatalf("文件还在: %v", err)
+	}
+	logs := gitLog(t, WikiDir(data), 1)
+	if len(logs) == 0 || !strings.Contains(logs[0], "delete topics/gone.md") {
+		t.Fatalf("git log = %v", logs)
 	}
 }
