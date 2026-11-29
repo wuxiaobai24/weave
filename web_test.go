@@ -314,6 +314,62 @@ func navBlock(body string) string {
 	return body[i : i+j]
 }
 
+// cssRule 取出样式表里第一条 sel{...} 的声明，避开媒体查询里的同名变体。
+func cssRule(css, sel string) string {
+	i := strings.Index(css, sel+"{")
+	if i < 0 {
+		return ""
+	}
+	j := strings.Index(css[i:], "}")
+	if j < 0 {
+		return ""
+	}
+	return css[i : i+j]
+}
+
+// TestWebNavNoWrap 校验顶栏导航项不换行、数字角标是绝对定位的小上标。
+// t-20 把角标塞进带 padding 的圆角块，412px 下 nav 被撑坏，这里把形状钉住。
+func TestWebNavNoWrap(t *testing.T) {
+	srv, _, _ := webServer(t)
+	srv.Data = t.TempDir()
+	if _, err := (&Wiki{Dir: WikiDir(srv.Data), DB: srv.DB, Now: srv.Now}).Write(
+		WriteOpts{Path: "topics/w.md", Body: "# w\n\n没有 sources 的正文。\n"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/wiki"} {
+		code, _, body := get(t, srv, path, nil)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s = %d", path, code)
+		}
+		block := navBlock(body)
+		if block == "" {
+			t.Fatalf("%s 没有顶栏 nav", path)
+		}
+		if strings.Contains(block, "<br") {
+			t.Fatalf("%s 的 nav 里有 <br>: %q", path, block)
+		}
+		if !strings.Contains(block, `<span class="nb">1</span>`) {
+			t.Fatalf("%s 的 wiki 项没有角标: %q", path, block)
+		}
+	}
+	// 角标不占宽度、不撑高：nav 项相对定位 + nowrap，角标绝对定位 16px。
+	if r := cssRule(webCSS, ".top nav a"); !strings.Contains(r, "white-space:nowrap") ||
+		!strings.Contains(r, "position:relative") {
+		t.Fatalf(".top nav a 缺 nowrap 或 relative: %q", r)
+	}
+	if r := cssRule(webCSS, ".top nav .nb"); !strings.Contains(r, "position:absolute") ||
+		!strings.Contains(r, "width:16px") || !strings.Contains(r, "height:16px") {
+		t.Fatalf(".top nav .nb 不是绝对定位的 16px 上标: %q", r)
+	}
+	// 窄屏放不下时横向滚动，不换行。
+	if r := cssRule(webCSS, "@media (max-width:520px)"); !strings.Contains(r, "overflow-x:auto") {
+		t.Fatalf("窄屏 nav 没有横向滚动: %q", r)
+	}
+	if r := cssRule(webCSS, "@media (max-width:760px)"); strings.Contains(r, ".top nav") {
+		t.Fatalf("760px 断点仍在改 nav 布局: %q", r)
+	}
+}
+
 // TestCardTitleClamp 校验卡片标题在页面上不超过 cardTitleRunes+1 个字符，
 // 详情页仍保留全文。
 func TestCardTitleClamp(t *testing.T) {

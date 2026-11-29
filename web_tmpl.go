@@ -82,7 +82,10 @@ a:hover{text-decoration:underline}
 }
 .top button:hover{border-color:var(--accent);color:var(--accent)}
 .top nav{display:flex;gap:4px;align-items:center}
-.top nav a{padding:4px 12px;border-radius:999px;border:1px solid transparent;color:var(--dim)}
+.top nav a{
+  position:relative;padding:4px 12px;border-radius:999px;border:1px solid transparent;color:var(--dim);
+  white-space:nowrap;
+}
 .top nav a:hover{background:var(--panel2);color:var(--ink);text-decoration:none}
 .top nav a.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .top .stats{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
@@ -91,11 +94,17 @@ a:hover{text-decoration:underline}
   border:1px solid var(--line);flex:0 0 auto;display:block;
 }
 .top .dot:hover{outline:2px solid var(--panel2)}
-/* 导航数字角标：与 dot 同尺寸，带数字时撑成胶囊。 */
-.snav .nb,.top nav .nb{
+/* 侧栏导航数字角标：与 dot 同尺寸，带数字时撑成胶囊。 */
+.snav .nb{
   display:inline-block;min-width:16px;padding:0 4px;margin-left:5px;border-radius:999px;
   background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:600;
   line-height:16px;text-align:center;vertical-align:1px;
+}
+/* 顶栏角标是绝对定位的小上标，不占 nav 项宽度。 */
+.top nav .nb{
+  position:absolute;top:-2px;right:-4px;width:16px;height:16px;border-radius:50%;
+  background:var(--accent);color:var(--on-accent);font-size:10px;font-weight:600;
+  line-height:16px;text-align:center;
 }
 /* 待确认收件箱：卡片底部的发布 / 删除两个按钮。 */
 .wact{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
@@ -416,6 +425,10 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
   .no{padding:0 3px}
   .tx{padding:0 6px}
   .cmt,.cmtform{margin:4px 3px}
+}
+@media (max-width:520px){
+  /* 窄屏放不下就让 nav 横向滚动，绝不断行。上内边距给角标的 -2px 留出不被截断的空间。 */
+  .top nav{padding:2px 4px 0 0;overflow-x:auto;scrollbar-width:none}
 }
 @media (min-width:1080px){
   .shell{grid-template-columns:208px minmax(0,1fr)}
