@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -20,6 +21,11 @@ func cmdEdge(args []string) error {
 	home := fs.String("home", "", "覆盖 $HOME，测试用")
 	verbose := fs.Bool("verbose", false, "输出 debug 日志（同 -v）")
 	shortV := fs.Bool("v", false, "输出 debug 日志（同 --verbose）")
+	once := fs.Bool("once", false, "只跑一轮就退出，配合 cron/systemd 定时唤起")
+	source := fs.String("source", "fs", "数据源：fs 扫文件系统，cmd 定期执行命令")
+	listCmd := fs.String("list-cmd", "", "cmd 源：返回会话列表 JSON 的命令")
+	fetchCmd := fs.String("fetch-cmd", "", "cmd 源：返回某会话消息 JSON 的命令，支持 {sid} {offset} {limit}")
+	harness := fs.String("harness", "", "cmd 源：写进 session 的 harness 字段")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -36,15 +42,44 @@ func cmdEdge(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	e := &weave.Edge{Hub: *hub, Token: tok, Machine: *machine, Home: *home, Log: log}
-	if e.Machine == "" {
-		e.Machine = hostnameOr("unknown")
+	src := strings.TrimSpace(*source)
+	switch src {
+	case "fs":
+		e := &weave.Edge{Hub: *hub, Token: tok, Machine: *machine, Home: *home, Log: log}
+		if e.Machine == "" {
+			e.Machine = hostnameOr("unknown")
+		}
+		if e.Home == "" {
+			e.Home = homeDir()
+		}
+		log.Info("edge 启动", "source", src, "hub", strings.TrimSpace(*hub), "machine", e.Machine, "home", e.Home)
+		if *once {
+			_, err := e.RunOnce(ctx)
+			return err
+		}
+		return e.Run(ctx)
+	case "cmd":
+		c := &weave.EdgeCmd{
+			Hub: *hub, Token: tok, Machine: *machine, Home: *home,
+			Harness: strings.TrimSpace(*harness), ListCmd: *listCmd, FetchCmd: *fetchCmd,
+			Log: log, Out: os.Stderr,
+		}
+		if c.Machine == "" {
+			c.Machine = hostnameOr("unknown")
+		}
+		if c.Home == "" {
+			c.Home = homeDir()
+		}
+		log.Info("edge 启动", "source", src, "hub", strings.TrimSpace(*hub),
+			"machine", c.Machine, "harness", c.Harness, "home", c.Home, "once", *once)
+		if *once {
+			_, err := c.RunOnce(ctx)
+			return err
+		}
+		return c.Run(ctx)
+	default:
+		return fmt.Errorf("--source 只能是 fs 或 cmd，收到 %q", src)
 	}
-	if e.Home == "" {
-		e.Home = homeDir()
-	}
-	log.Info("edge 启动", "hub", strings.TrimSpace(*hub), "machine", e.Machine, "home", e.Home)
-	return e.Run(ctx)
 }
 
 func hostnameOr(def string) string {

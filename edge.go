@@ -132,6 +132,17 @@ func (e *Edge) Run(ctx context.Context) error {
 	return nil
 }
 
+// RunOnce 只扫一轮就返回，供 --once 配合 cron/systemd 使用。
+// 返回本轮成功上传的文件数。
+func (e *Edge) RunOnce(ctx context.Context) (int, error) {
+	if err := e.init(); err != nil {
+		return 0, err
+	}
+	n, err := e.scanOnce(ctx)
+	e.saveState()
+	return n, err
+}
+
 // init 补齐缺省值、算出采集地址、载入状态。
 func (e *Edge) init() error {
 	if e.Hub == "" {
