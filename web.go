@@ -50,7 +50,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
-		if r.URL.Path != "/login" && !isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) {
+		if r.URL.Path != "/login" && r.URL.Path != settingsThemePath &&
+			!isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -99,6 +100,10 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		s.handleWebSearch(ctx, w, r)
 	case r.URL.Path == wikiURLPrefix:
 		s.handleWikiIndex(ctx, w, r)
+	case r.URL.Path == "/settings":
+		s.handleWebSettings(ctx, w, r)
+	case r.URL.Path == settingsThemePath:
+		s.handleWebTheme(ctx, w, r)
 	case r.URL.Path == "/reviews":
 		s.handleWebReviews(ctx, w, r)
 	case r.URL.Path == inboxURLPrefix || strings.HasPrefix(r.URL.Path, inboxURLPrefix+"/"):
@@ -157,6 +162,16 @@ type pageCommon struct {
 	Nav    []navItem
 	Stats  string
 	Side   []machineView
+	// Theme 是本次渲染的主题名，写进 <html data-theme>。
+	Theme string
+	// CSS 是 baseCSS + 本次主题变量块，内联进 <style>。
+	CSS template.CSS
+}
+
+// themeFields 按请求填好主题相关的两个字段。
+func themeFields(r *http.Request) (string, template.CSS) {
+	name := themeOf(r)
+	return name, template.CSS(webCSS + themeCSS(name))
 }
 
 // navItem 是顶栏的一个导航项，On 为真时高亮当前页。
@@ -202,6 +217,7 @@ func navFor(r *http.Request) []navItem {
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
 	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r), Side: s.machines(ctx)}
+	c.Theme, c.CSS = themeFields(r)
 	if r != nil {
 		c.Query = r.URL.Query().Get("q")
 	}
@@ -745,12 +761,19 @@ type loginPage struct {
 	Error string
 }
 
+// loginCommon 是登录页的公共字段：没有侧栏数据，只带上当前主题。
+func loginCommon(r *http.Request, totals string) pageCommon {
+	c := pageCommon{Title: "登录", Totals: totals}
+	c.Theme, c.CSS = themeFields(r)
+	return c
+}
+
 // handleWebLogin 处理登录表单：GET 出表单，POST 校验令牌写 cookie。
 func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(queryValue(r, "next"))
 	if r.Method == http.MethodPost {
 		if err := r.ParseForm(); err != nil {
-			s.render(w, http.StatusBadRequest, webTmplLogin, loginPage{pageCommon: pageCommon{Title: "登录"},
+			s.render(w, http.StatusBadRequest, webTmplLogin, loginPage{pageCommon: loginCommon(r, ""),
 				Next: next, Error: "表单格式不正确"})
 			return
 		}
@@ -764,12 +787,12 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.render(w, http.StatusUnauthorized, webTmplLogin, loginPage{
-			pageCommon: pageCommon{Title: "登录", Totals: "weave " + Version},
+			pageCommon: loginCommon(r, "weave "+Version),
 			Next:       next, Error: "令牌不正确",
 		})
 		return
 	}
 	s.render(w, http.StatusOK, webTmplLogin, loginPage{
-		pageCommon: pageCommon{Title: "登录", Totals: "weave " + Version}, Next: next,
+		pageCommon: loginCommon(r, "weave "+Version), Next: next,
 	})
 }

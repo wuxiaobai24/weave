@@ -328,3 +328,130 @@ func TestWebEmbedsNoExternal(t *testing.T) {
 		t.Fatal("CSS 里有外部资源引用")
 	}
 }
+
+// TestWebThemeSelection 校验 data-theme 与配色块按 ?theme= / cookie 选择，
+// 且页面上不出现别的主题的色值。
+func TestWebThemeSelection(t *testing.T) {
+	srv, _, _ := webServer(t)
+	cases := []struct{ theme, bg string }{
+		{"catppuccin-mocha", "#11111b"},
+		{"catppuccin-latte", "#eff1f5"},
+		{"tokyo-night", "#16161e"},
+		{"nord", "#2e3440"},
+		{"gruvbox", "#1d2021"},
+		{"solarized-light", "#fdf6e3"},
+		{"flexoki-light", "#FFFCF0"},
+		{"flexoki-dark", "#100F0F"},
+	}
+	seen := map[string]bool{}
+	for _, c := range cases {
+		code, _, body := get(t, srv, "/?theme="+c.theme, nil)
+		if code != http.StatusOK {
+			t.Fatalf("?theme=%s = %d", c.theme, code)
+		}
+		if !strings.Contains(body, `data-theme="`+c.theme+`"`) {
+			t.Fatalf("?theme=%s 没写进 data-theme", c.theme)
+		}
+		if !strings.Contains(body, "--bg:"+c.bg) {
+			t.Fatalf("?theme=%s 缺少 --bg:%s", c.theme, c.bg)
+		}
+		if seen[c.bg] {
+			t.Fatalf("主题 %s 的 --bg 与别的主题重复", c.theme)
+		}
+		seen[c.bg] = true
+		// 每套主题只产自己那一块，别的主题的底色不该出现在响应里。
+		for _, other := range cases {
+			if other.theme != c.theme && strings.Contains(body, "--bg:"+other.bg) {
+				t.Fatalf("?theme=%s 的响应里混进了 %s 的色值", c.theme, other.theme)
+			}
+		}
+	}
+	// 无参数、无 cookie 时是 auto，交给两个媒体查询。
+	code, _, body := get(t, srv, "/", nil)
+	if code != http.StatusOK || !strings.Contains(body, `data-theme="auto"`) {
+		t.Fatalf("默认 GET / = %d", code)
+	}
+	if !strings.Contains(body, `@media (prefers-color-scheme: dark)`) ||
+		!strings.Contains(body, `@media (prefers-color-scheme: light)`) ||
+		!strings.Contains(body, "--bg:#11111b") || !strings.Contains(body, "--bg:#FFFCF0") {
+		t.Fatal("auto 模式缺少 prefers-color-scheme 的两个变量块")
+	}
+	// cookie 生效，?theme= 优先于 cookie，非法值退回 auto。
+	code, _, body = get(t, srv, "/", func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: themeCookie, Value: "nord"})
+	})
+	if code != http.StatusOK || !strings.Contains(body, `data-theme="nord"`) {
+		t.Fatalf("cookie nord = %d", code)
+	}
+	_, _, body = get(t, srv, "/?theme=gruvbox", func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: themeCookie, Value: "nord"})
+	})
+	if !strings.Contains(body, `data-theme="gruvbox"`) {
+		t.Fatal("?theme= 没有覆盖 cookie")
+	}
+	_, _, body = get(t, srv, "/?theme=nope", func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: themeCookie, Value: "nope"})
+	})
+	if !strings.Contains(body, `data-theme="auto"`) {
+		t.Fatal("非法主题名没有退回 auto")
+	}
+}
+
+// TestWebThemeSettingsPage 校验 /settings 列出 9 个选项并标记当前主题，
+// POST 合法值写 cookie 后 302，非法值 400。
+func TestWebThemeSettingsPage(t *testing.T) {
+	srv, _, _ := webServer(t)
+	code, _, body := get(t, srv, "/settings", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /settings = %d", code)
+	}
+	if n := strings.Count(body, "data-theme-opt="); n != len(themes)+1 {
+		t.Fatalf("设置页选项数 = %d，期望 %d", n, len(themes)+1)
+	}
+	for _, th := range themes {
+		if !strings.Contains(body, `data-theme-opt="`+th.Name+`"`) {
+			t.Fatalf("设置页缺 %s", th.Name)
+		}
+	}
+	if !strings.Contains(body, `data-theme-opt="auto" class="on"`) {
+		t.Fatal("默认主题不是 auto")
+	}
+	post := func(form url.Values) (int, http.Header, string) {
+		req := httptest.NewRequest("POST", settingsThemePath, strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, req)
+		return rec.Code, rec.Header(), rec.Body.String()
+	}
+	code, hdr, _ := post(url.Values{"theme": {"tokyo-night"}})
+	if code != http.StatusFound || hdr.Get("Location") != "/settings" {
+		t.Fatalf("POST 合法主题 = %d %q", code, hdr.Get("Location"))
+	}
+	c := hdr.Get("Set-Cookie")
+	for _, want := range []string{themeCookie + "=tokyo-night", "Max-Age=2592000", "SameSite=Lax"} {
+		if !strings.Contains(c, want) {
+			t.Fatalf("Set-Cookie %q 缺 %q", c, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(c), "httponly") {
+		t.Fatalf("Set-Cookie %q 不该带 HttpOnly", c)
+	}
+	if code, _, _ := post(url.Values{"theme": {"no-such-theme"}}); code != http.StatusBadRequest {
+		t.Fatalf("POST 非法主题 = %d", code)
+	}
+	// 登录页也要带主题。
+	code, _, body = get(t, srv, "/login?theme=nord", nil)
+	if code != http.StatusOK || !strings.Contains(body, `data-theme="nord"`) {
+		t.Fatalf("GET /login = %d", code)
+	}
+}
+
+// TestWebThemeCSSNoExternal 校验主题变量块同样不含外部引用。
+func TestWebThemeCSSNoExternal(t *testing.T) {
+	for _, name := range append([]string{themeAuto}, themeNames()...) {
+		css := themeCSS(name)
+		if strings.Contains(css, "url(") || strings.Contains(css, "@import") || strings.Contains(css, "http") {
+			t.Fatalf("%s 的主题 CSS 有外部资源引用", name)
+		}
+	}
+}

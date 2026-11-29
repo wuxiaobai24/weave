@@ -2,15 +2,17 @@ package weave
 
 import (
 	"html/template"
+	"strconv"
+	"strings"
 )
 
-// webCSS 是全部页面的样式，内联进 <style>，不引用任何外部资源。
+// webCSS 是全部页面的布局样式，内联进 <style>，不引用任何外部资源。
+// 色值全部走主题变量，变量块由 themeCSS 按本次请求的主题拼在后面。
 const webCSS = `
 :root{
-  --bg:#0b0d11; --panel:#141920; --line:#232a35; --ink:#e6e9ef;
-  --dim:#8b93a1; --accent:#5eead4; --user:#7dd3fc; --tool:#c4b5fd;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Noto Sans Mono CJK SC",monospace;
 }
+
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--ink)}
 body{
@@ -31,18 +33,23 @@ a:hover{text-decoration:underline}
 .top form.search{display:flex;gap:6px;flex:1 1 240px;min-width:0}
 .top input[type=search]{
   flex:1 1 auto;min-width:0;padding:6px 10px;border-radius:6px;
-  border:1px solid var(--line);background:#0d1117;color:var(--ink);font:inherit;
+  border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;
 }
 .top button{
   padding:6px 12px;border-radius:6px;border:1px solid var(--line);
-  background:#1b2330;color:var(--ink);font:inherit;cursor:pointer;
+  background:var(--panel2);color:var(--ink);font:inherit;cursor:pointer;
 }
 .top button:hover{border-color:var(--accent);color:var(--accent)}
 .top nav{display:flex;gap:4px;align-items:center}
 .top nav a{padding:4px 12px;border-radius:999px;border:1px solid transparent;color:var(--dim)}
-.top nav a:hover{background:#1b2330;color:var(--ink);text-decoration:none}
-.top nav a.on{background:var(--accent);border-color:var(--accent);color:#04211d;font-weight:600}
+.top nav a:hover{background:var(--panel2);color:var(--ink);text-decoration:none}
+.top nav a.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
 .top .stats{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
+.top .dot{
+  width:14px;height:14px;border-radius:50%;background:var(--accent);
+  border:1px solid var(--line);flex:0 0 auto;display:block;
+}
+.top .dot:hover{outline:2px solid var(--panel2)}
 .n{color:var(--dim)}
 .layout{
   display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;
@@ -65,7 +72,7 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
   padding:4px 12px;border:1px solid var(--line);border-radius:999px;
   color:var(--dim);background:var(--panel);font-size:13px;
 }
-.switch a.on{color:#04211d;background:var(--accent);border-color:var(--accent)}
+.switch a.on{color:var(--on-accent);background:var(--accent);border-color:var(--accent)}
 .grp{margin:0 0 18px}
 .grp h3{
   font-size:12px;color:var(--accent);letter-spacing:.12em;margin:0 0 6px;
@@ -74,14 +81,14 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
 .row{
   display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;gap:10px;
   padding:6px 8px;border-radius:6px;align-items:baseline;
-  border-bottom:1px solid rgba(35,42,53,.6);
+  border-bottom:1px solid color-mix(in srgb, var(--line) 60%, transparent);
 }
 .row:hover{background:var(--panel)}
 .tl-item{
-  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--user);
+  background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--h2);
   border-radius:10px;padding:8px 12px;margin:0 0 8px;
 }
-.tl-item:hover{background:#1b2330}
+.tl-item:hover{background:var(--panel2)}
 .row .t{color:var(--dim);font-size:12px;white-space:nowrap}
 .row .title{overflow-wrap:anywhere;min-width:0}
 .row .title .sub{color:var(--dim);font-size:12px}
@@ -90,7 +97,12 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
   display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;
   border:1px solid var(--line);color:var(--dim);margin-right:6px;
 }
-.tag.p{color:var(--accent);border-color:#245a52}
+.tag.p{color:var(--accent);border-color:color-mix(in srgb, var(--accent) 45%, var(--line))}
+.tag.h1{color:var(--h1);border-color:color-mix(in srgb, var(--h1) 45%, var(--line))}
+.tag.h2{color:var(--h2);border-color:color-mix(in srgb, var(--h2) 45%, var(--line))}
+.tag.h3{color:var(--h3);border-color:color-mix(in srgb, var(--h3) 45%, var(--line))}
+.tag.h4{color:var(--h4);border-color:color-mix(in srgb, var(--h4) 45%, var(--line))}
+.tag.h5{color:var(--h5);border-color:color-mix(in srgb, var(--h5) 45%, var(--line))}
 .tag.draft{color:var(--dim);border-style:dashed}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:16px;min-width:0}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px 16px;margin:0}
@@ -99,9 +111,9 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
 .kv dd{margin:0;overflow-wrap:anywhere}
 .msgs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .msg{border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 12px;min-width:0}
-.msg.r-user{border-left-color:var(--user)}
+.msg.r-user{border-left-color:var(--h2)}
 .msg.r-assistant{border-left-color:var(--accent)}
-.msg.r-tool{border-left-color:var(--tool)}
+.msg.r-tool{border-left-color:var(--h1)}
 .msg.r-system{border-left-color:var(--dim)}
 .mhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:12px;color:var(--dim);margin-bottom:6px}
 .mhead .role{color:var(--ink);font-weight:600}
@@ -114,7 +126,7 @@ pre{
 .r-reasoning pre{color:var(--dim);font-style:italic}
 details.tool,details.more{min-width:0}
 details.tool>summary{
-  cursor:pointer;color:var(--tool);font-size:12.5px;overflow-wrap:anywhere;
+  cursor:pointer;color:var(--h1);font-size:12.5px;overflow-wrap:anywhere;
   list-style:none;
 }
 details.tool>summary::marker{content:""}
@@ -126,15 +138,16 @@ details.more[open]>summary{margin-bottom:4px}
 .hit .hhead{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-bottom:4px}
 .hit .ref{color:var(--accent)}
 .hit .snip{overflow-wrap:anywhere;word-break:break-word}
-mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
+mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2px}
 .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
 .filters label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;min-width:0}
 .filters input,.filters select{
   padding:5px 8px;border-radius:6px;border:1px solid var(--line);
-  background:#0d1117;color:var(--ink);font:inherit;max-width:100%;
+  background:var(--panel2);color:var(--ink);font:inherit;max-width:100%;
 }
 .pager{display:flex;gap:12px;justify-content:space-between;margin:16px 0}
 .pager .muted{color:var(--dim)}
+.themes+.muted{margin:12px 0 0;font-size:12.5px}
 .md{overflow-wrap:anywhere}
 .md h1,.md h2,.md h3{color:var(--ink);letter-spacing:normal;margin:18px 0 8px}
 .md h1{font-size:18px}
@@ -142,14 +155,14 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .md h3{font-size:14px}
 .md p,.md li{margin:8px 0}
 .md ul,.md ol{margin:8px 0;padding-left:22px}
-.md code{background:#0d1117;border:1px solid var(--line);border-radius:4px;padding:0 4px;font-family:var(--mono);font-size:13px}
-.md pre{background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;margin:10px 0}
+.md code{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 4px;font-family:var(--mono);font-size:13px}
+.md pre{background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:10px;overflow-x:auto;margin:10px 0}
 .md pre code{border:0;padding:0}
 .md blockquote{margin:10px 0;padding:2px 12px;border-left:3px solid var(--line);color:var(--dim)}
 .md table{border-collapse:collapse;margin:10px 0;display:block;overflow-x:auto}
 .md th,.md td{border:1px solid var(--line);padding:4px 8px}
 .md a.wikilink{color:var(--accent)}
-.md a.broken{color:#fca5a5;border-bottom:1px dashed #fca5a5}
+.md a.broken{color:var(--bad);border-bottom:1px dashed var(--bad)}
 .wiki{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;align-items:start}
 .wiki .side{display:flex;flex-direction:column;gap:14px;min-width:0}
 .wiki .side .box{margin:0}
@@ -164,31 +177,31 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .unverified{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--line);border-radius:6px;color:var(--dim);font-size:13px}
 .rvlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .rvlist li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
-.rvlist li.open{border-left-color:#fbbf24}
+.rvlist li.open{border-left-color:var(--warn)}
 .rvlist li.submitted{border-left-color:var(--accent)}
-.rvlist li.addressed{border-left-color:#4ade80}
+.rvlist li.addressed{border-left-color:var(--ok)}
 .rvlist .rvhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:12px;color:var(--dim)}
 .rvlist .rvhead a{font-size:13px}
 .rvlist .rvsub{color:var(--dim);font-size:12px;overflow-wrap:anywhere;margin-top:2px}
 .badge{display:inline-block;padding:0 6px;border-radius:4px;font-size:11px;border:1px solid var(--line)}
-.badge.open{color:#fbbf24;border-color:#70561a;background:#2a2113}
-.badge.resolved{color:#4ade80;border-color:#1f5a34;background:#10241a}
+.badge.open{color:var(--warn);border-color:color-mix(in srgb, var(--warn) 45%, var(--line));background:color-mix(in srgb, var(--warn) 14%, var(--panel))}
+.badge.resolved{color:var(--ok);border-color:color-mix(in srgb, var(--ok) 45%, var(--line));background:color-mix(in srgb, var(--ok) 14%, var(--panel))}
 .badge.wontfix{color:var(--dim)}
-.badge.outdated{color:#fca5a5;border-color:#5a2323;background:#2a1414}
-.badge.blocking{color:#fca5a5;border-color:#5a2323}
-.badge.suggested{color:var(--accent);border-color:#245a52}
-.badge.nit{color:var(--tool);border-color:#3f3a63}
-.badge.question{color:#7dd3fc;border-color:#1e4a63}
+.badge.outdated{color:var(--bad);border-color:color-mix(in srgb, var(--bad) 45%, var(--line));background:color-mix(in srgb, var(--bad) 14%, var(--panel))}
+.badge.blocking{color:var(--bad);border-color:color-mix(in srgb, var(--bad) 45%, var(--line))}
+.badge.suggested{color:var(--accent);border-color:color-mix(in srgb, var(--accent) 45%, var(--line))}
+.badge.nit{color:var(--h1);border-color:color-mix(in srgb, var(--h1) 45%, var(--line))}
+.badge.question{color:var(--h2);border-color:color-mix(in srgb, var(--h4) 45%, var(--line))}
 .badge.draft{color:var(--dim)}
-.badge.submitted{color:var(--accent);border-color:#245a52}
-.badge.addressed{color:#4ade80;border-color:#1f5a34}
-.badge.approve{color:#4ade80;border-color:#1f5a34}
-.badge.action{color:#fbbf24;border-color:#70561a;background:#2a2113}
-.badge.note{color:var(--accent);border-color:#245a52}
+.badge.submitted{color:var(--accent);border-color:color-mix(in srgb, var(--accent) 45%, var(--line))}
+.badge.addressed{color:var(--ok);border-color:color-mix(in srgb, var(--ok) 45%, var(--line))}
+.badge.approve{color:var(--ok);border-color:color-mix(in srgb, var(--ok) 45%, var(--line))}
+.badge.action{color:var(--warn);border-color:color-mix(in srgb, var(--warn) 45%, var(--line));background:color-mix(in srgb, var(--warn) 14%, var(--panel))}
+.badge.note{color:var(--accent);border-color:color-mix(in srgb, var(--accent) 45%, var(--line))}
 .badge.read{color:var(--dim)}
 .inbox{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
 .inbox li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:10px 12px;min-width:0}
-.inbox li.action{border-left-color:#fbbf24}
+.inbox li.action{border-left-color:var(--warn)}
 .inbox li.note{border-left-color:var(--accent)}
 .inbox .ihead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:12px;color:var(--dim);margin-bottom:6px}
 .inbox .sender{color:var(--ink);font-weight:600}
@@ -201,26 +214,26 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .inbox details.reply>summary::marker{content:""}
 .inbox details.reply>summary::-webkit-details-marker{display:none}
 .inbox details.reply form{display:flex;gap:8px;align-items:flex-start;margin-top:6px}
-.inbox details.reply textarea{flex:1 1 auto;min-width:0;min-height:3em;background:#0b0d11;color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit;padding:5px 7px;resize:vertical}
-.inbox button{padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:#1b2330;color:var(--ink);font:inherit;cursor:pointer;font-size:12.5px}
+.inbox details.reply textarea{flex:1 1 auto;min-width:0;min-height:3em;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit;padding:5px 7px;resize:vertical}
+.inbox button{padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;cursor:pointer;font-size:12.5px}
 .inbox button:hover{border-color:var(--accent);color:var(--accent)}
-.inbox .said{background:#0d1117;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 5px 5px 0;padding:6px 10px;margin-top:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.inbox .said{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 5px 5px 0;padding:6px 10px;margin-top:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
 .inbox .said .who{color:var(--dim);font-size:11px;display:block;margin-bottom:2px}
 .inbox .said .rbody{white-space:pre-wrap;overflow-wrap:anywhere}
-.badge.approve{color:#4ade80;border-color:#1f5a34}
-.badge.request_changes{color:#fca5a5;border-color:#5a2323}
-.badge.comment{color:#7dd3fc;border-color:#1e4a63}
+.badge.approve{color:var(--ok);border-color:color-mix(in srgb, var(--ok) 45%, var(--line))}
+.badge.request_changes{color:var(--bad);border-color:color-mix(in srgb, var(--bad) 45%, var(--line))}
+.badge.comment{color:var(--h2);border-color:color-mix(in srgb, var(--h4) 45%, var(--line))}
 .diff{border:1px solid var(--line);border-radius:8px;background:var(--panel);margin-bottom:16px;min-width:0;overflow:hidden}
 .diff>summary{cursor:pointer;padding:8px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:13px;overflow-wrap:anywhere}
 .diff>summary::marker{content:""}
 .diff>summary::-webkit-details-marker{display:none}
 .diff>summary .fpath{color:var(--accent);overflow-wrap:anywhere}
 .diff>summary .stat{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
-.diff>summary .stat .a{color:#4ade80}
-.diff>summary .stat .d{color:#fca5a5}
+.diff>summary .stat .a{color:var(--ok)}
+.diff>summary .stat .d{color:var(--bad)}
 .diffbody{border-top:1px solid var(--line)}
 .flines{--cols:max-content max-content max-content minmax(0,1fr) max-content;display:grid;grid-template-columns:var(--cols)}
-.hunkhead{grid-column:1/-1;background:#0d1117;color:var(--dim);padding:4px 10px;font-size:12px;white-space:pre;overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.hunkhead{grid-column:1/-1;background:var(--panel2);color:var(--dim);padding:4px 10px;font-size:12px;white-space:pre;overflow-x:auto;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
 .lnrep{grid-column:1/-1;min-width:0}
 .lnrep>summary::marker{content:""}
 .lnrep>summary::-webkit-details-marker{display:none}
@@ -230,29 +243,42 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .sg{text-align:center;user-select:none;white-space:nowrap;color:var(--dim);padding:0 4px}
 .tx{padding:0 10px;white-space:pre;font-family:var(--mono);overflow-x:auto;scrollbar-width:thin;min-width:0}
 .add{padding:0 10px;white-space:nowrap;text-align:right;color:var(--dim);font-size:13px;user-select:none;line-height:1.4}
-.l-add .tx{background:#0f2a1c;color:#c8f2d8}
-.l-add .sg{color:#4ade80;background:#0f2a1c}
-.l-del .tx{background:#2a1414;color:#f6d0d0}
-.l-del .sg{color:#fca5a5;background:#2a1414}
-.cmt{grid-column:1/-1;background:#1b1a10;border-left:3px solid #fbbf24;border-radius:0 6px 6px 0;padding:6px 10px;margin:4px 8px;font-size:13px;min-width:0}
+.l-add .tx{background:color-mix(in srgb, var(--ok) 14%, var(--panel));color:color-mix(in srgb, var(--ok) 45%, var(--ink))}
+.l-add .sg{color:var(--ok);background:color-mix(in srgb, var(--ok) 14%, var(--panel))}
+.l-del .tx{background:color-mix(in srgb, var(--bad) 14%, var(--panel));color:color-mix(in srgb, var(--bad) 45%, var(--ink))}
+.l-del .sg{color:var(--bad);background:color-mix(in srgb, var(--bad) 14%, var(--panel))}
+.cmt{grid-column:1/-1;background:color-mix(in srgb, var(--warn) 10%, var(--panel));border-left:3px solid var(--warn);border-radius:0 6px 6px 0;padding:6px 10px;margin:4px 8px;font-size:13px;min-width:0}
 .cmt .cbody{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 .cmt .chead{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;font-size:11px;color:var(--dim)}
 .cmt .cnote{color:var(--dim);font-size:11px;margin-top:2px}
-.cmtform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;background:#0d1117;border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:4px 8px 8px}
+.cmtform{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin:4px 8px 8px}
 .cmtform label{display:flex;flex-direction:column;gap:3px;font-size:11px;color:var(--dim);letter-spacing:.06em;min-width:0}
-.cmtform select,.cmtform textarea{background:#0b0d11;color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit;padding:4px 6px;max-width:100%}
+.cmtform select,.cmtform textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:5px;font:inherit;padding:4px 6px;max-width:100%}
 .cmtform textarea{width:100%;min-height:3.2em;resize:vertical}
 .cmtform .grow{flex:1 1 16em;min-width:0}
-.cmtform button,.submitbox button{padding:5px 10px;border-radius:5px;border:1px solid var(--accent);background:var(--accent);color:#04211d;font:inherit;font-weight:600;cursor:pointer}
+.cmtform button,.submitbox button{padding:5px 10px;border-radius:5px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer}
 .submitbox{display:flex;flex-direction:column;gap:10px}
 .submitbox .vrow{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:13px}
 .submitbox .vrow label{display:flex;gap:6px;align-items:center}
-.submitbox textarea{width:100%;min-height:4.5em;background:#0b0d11;color:var(--ink);border:1px solid var(--line);border-radius:6px;font:inherit;padding:6px 8px;resize:vertical;max-width:100%}
-.submitbox .err{color:#fca5a5;font-size:13px}
+.submitbox textarea{width:100%;min-height:4.5em;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;font:inherit;padding:6px 8px;resize:vertical;max-width:100%}
+.submitbox .err{color:var(--bad);font-size:13px}
 .login{max-width:360px;margin:60px auto;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px}
-.login input{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:#0d1117;color:var(--ink);font:inherit;margin:8px 0}
-.login button{width:100%;padding:8px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#04211d;font:inherit;font-weight:600;cursor:pointer}
-.err{color:#fca5a5;margin:8px 0 0;font-size:13px}
+.login input{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;margin:8px 0}
+.login button{width:100%;padding:8px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer}
+.err{color:var(--bad);margin:8px 0 0;font-size:13px}
+.themes{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin:12px 0 0}
+.themes button{
+  display:flex;flex-direction:column;gap:8px;text-align:left;cursor:pointer;
+  padding:10px 12px;border-radius:8px;border:1px solid var(--line);
+  background:var(--panel);color:var(--ink);font:inherit;min-width:0;
+}
+.themes button:hover{border-color:var(--accent)}
+.themes button.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.themes .tn{display:flex;gap:8px;align-items:baseline;justify-content:space-between;min-width:0}
+.themes .tn b{font-weight:600;overflow-wrap:anywhere}
+.themes .tn span{color:var(--faint);font-size:11px;white-space:nowrap}
+.themes .chips{display:flex;gap:4px}
+.themes .chips i{width:22px;height:14px;border-radius:3px;border:1px solid var(--line);display:block}
 @media (max-width:760px){
   .layout{grid-template-columns:minmax(0,1fr);padding:12px}
   .wrap,.wiki{grid-template-columns:minmax(0,1fr)}
@@ -272,12 +298,12 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 
 // shellTmpl 是所有页面共用的外框：顶栏搜索框、两列布局、页脚。
 const shellTmpl = `<!DOCTYPE html>
-<html lang="zh">
+<html lang="zh" data-theme="{{.Theme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} · weave</title>
-<style>` + webCSS + `</style>
+<style>{{.CSS}}</style>
 </head>
 <body>
 <header class="top">
@@ -289,6 +315,7 @@ const shellTmpl = `<!DOCTYPE html>
   <nav>
 {{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}</a>
 {{end}}  </nav>
+  <a class="dot" href="/settings" title="主题" aria-label="主题"></a>
   <span class="stats">{{.Stats}}</span>
 </header>
 <div class="layout">
@@ -319,7 +346,7 @@ const timelineTmpl = `{{define "body"}}
 {{range .Items}}  <div class="sess row tl-item">
     <div class="t">{{.T}}</div>
     <div class="title"><a href="/s/{{.ID}}">{{.Title}}</a>
-      <div class="sub"><span class="tag">{{.Machine}}</span><span class="tag p">{{.Harness}}</span></div></div>
+      <div class="sub"><span class="tag">{{.Machine}}</span><span class="tag p{{hclass .Harness}}">{{.Harness}}</span></div></div>
     <div class="right">{{.NMsg}} 条</div>
   </div>
 {{end}}</section>
@@ -344,7 +371,7 @@ const sessionsTmpl = `{{define "body"}}
 {{range .Rows}}<div class="sess row">
   <div class="t">{{.TS}}</div>
   <div class="title"><a href="/s/{{.ID}}">{{.Title}}</a>
-    <div class="sub"><span class="tag">{{.Machine}}</span><span class="tag p">{{.Harness}}</span>{{with .Model}}<span class="tag">{{.}}</span>{{end}}</div></div>
+    <div class="sub"><span class="tag">{{.Machine}}</span><span class="tag p{{hclass .Harness}}">{{.Harness}}</span>{{with .Model}}<span class="tag">{{.}}</span>{{end}}</div></div>
   <div class="right">{{.NMsg}} 条</div>
 </div>
 {{else}}<p class="empty">没有符合条件的会话。</p>
@@ -403,7 +430,7 @@ const searchTmpl = `{{define "body"}}
 </form>
 {{if .Searched}}{{if .Total}}<p class="muted">共 {{.Total}} 条命中</p>{{end}}{{end}}
 {{range .Hits}}<article class="sess hit">
-  <div class="hhead"><a class="ref" href="/s/{{.ID}}">{{.Ref}}</a><span>{{.TS}}</span><span class="tag">{{.Machine}}</span><span class="tag p">{{.Harness}}</span></div>
+  <div class="hhead"><a class="ref" href="/s/{{.ID}}">{{.Ref}}</a><span>{{.TS}}</span><span class="tag">{{.Machine}}</span><span class="tag p{{hclass .Harness}}">{{.Harness}}</span></div>
   <div class="snip">{{.Snippet}}</div>
   <div class="hhead"><span>源 {{.SrcPath}}:{{.Line}}</span></div>
 </article>
@@ -513,7 +540,7 @@ const reviewTmpl = `{{define "body"}}
     <div><dt>时间</dt><dd>{{.Created}}{{with .Submitted}} → 提交于 {{.}}{{end}}</dd></div>
   </dl>
 </section>
-{{if .Error}}<p class="empty err" style="color:#fca5a5">{{.Error}}</p>
+{{if .Error}}<p class="empty err" style="color:var(--bad)">{{.Error}}</p>
 {{end}}{{if .Truncated}}<p class="empty">patch 太长，已截断：只展示前 2MB 内的行。</p>
 {{end}}{{if .Orphans}}<section class="box">
   <h2 style="margin-top:0">挂不到当前 diff 行的批注</h2>
@@ -584,7 +611,7 @@ const reviewTmpl = `{{define "body"}}
 // inboxTmpl 是 /inbox 的正文：「需要你」置顶，「通知」其次，已读折叠在页尾。
 const inboxTmpl = `{{define "body"}}
 <h1>inbox</h1>
-{{if .Error}}<p class="empty err" style="color:#fca5a5">{{.Error}}</p>
+{{if .Error}}<p class="empty err" style="color:var(--bad)">{{.Error}}</p>
 {{end}}<h2>需要你 · {{len .Action}}</h2>
 {{if .Action}}<ul class="inbox">
 {{range .Action}}  <li class="action">
@@ -633,12 +660,12 @@ const inboxTmpl = `{{define "body"}}
 
 // loginTmpl 是登录页面，整页独立，不带侧栏数据。
 const loginTmpl = `<!DOCTYPE html>
-<html lang="zh">
+<html lang="zh" data-theme="{{.Theme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>登录 · weave</title>
-<style>` + webCSS + `</style>
+<style>{{.CSS}}</style>
 </head>
 <body>
 <form class="login" method="post" action="/login">
@@ -654,6 +681,18 @@ const loginTmpl = `<!DOCTYPE html>
 </html>
 `
 
+// settingsTmpl 是主题设置页的正文：9 个选项，每个一块色卡预览。
+const settingsTmpl = `{{define "body"}}
+<h1>主题</h1>
+<form class="themes" method="post" action="/settings/theme">
+{{range .Options}}  <button type="submit" name="theme" value="{{.Name}}" data-theme-opt="{{.Name}}"{{if .Active}} class="on"{{end}}>
+    <span class="tn"><b>{{.Label}}</b><span>{{.Meta}}</span></span>
+    <span class="chips"><i style="background:{{.Bg}}"></i><i style="background:{{.Panel}}"></i><i style="background:{{.Accent}}"></i><i style="background:{{.Ink}}"></i></span>
+  </button>
+{{end}}</form>
+<p class="muted">选择后立即生效，写入 cookie 保存 30 天。“自动”跟随系统的深色/浅色偏好。</p>
+{{end}}`
+
 // errTmpl 是 404/500 页面的正文。
 const errTmpl = `{{define "body"}}
 <h1>{{.Title}}</h1>
@@ -661,9 +700,25 @@ const errTmpl = `{{define "body"}}
 <p><a href="/">回到时间线</a></p>
 {{end}}`
 
+// hVar 是 5 个 harness 色的变量名，顺序与 brief 的约定一致。
+var hVar = []string{"pi", "codex", "claude", "omp", "hermes"}
+
+// hClass 把 harness 名映射成 ` h1`…` h5` 这样的类名后缀，
+// 未知 harness 返回空串，标签退回默认配色。
+func hClass(name string) string {
+	for i, v := range hVar {
+		if strings.EqualFold(v, name) {
+			return " h" + strconv.Itoa(i+1)
+		}
+	}
+	return ""
+}
+
 // 每个页面独立构造一个模板实例：外框 + 该页的 body。
 func mustTmpl(body string) *template.Template {
-	return template.Must(template.New("shell").Parse(shellTmpl + body))
+	return template.Must(template.New("shell").
+		Funcs(template.FuncMap{"hclass": hClass}).
+		Parse(shellTmpl + body))
 }
 
 var (
@@ -677,5 +732,6 @@ var (
 	webTmplReviews   = mustTmpl(reviewsTmpl)
 	webTmplReview    = mustTmpl(reviewTmpl)
 	webTmplInbox     = mustTmpl(inboxTmpl)
+	webTmplSettings  = mustTmpl(settingsTmpl)
 	webTmplLogin     = template.Must(template.New("login").Parse(loginTmpl))
 )
