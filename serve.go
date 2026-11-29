@@ -71,8 +71,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
 		return
 	}
-	// 采集入口是写请求：ingest 收字节，/v1/edge 升级成 WS。
+	// 采集入口是写请求：/v1/ingest 按 Content-Type 分两种载荷，/v1/edge 升级成 WS。
+	// application/json 是「会话 + 事件」的结构化上传，其余按 edge 的原始字节分块。
 	if r.URL.Path == "/v1/ingest" {
+		if isJSONContent(r) {
+			s.handleSessionIngest(w, r)
+			return
+		}
 		s.handleIngest(w, r)
 		return
 	}
@@ -113,6 +118,15 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 // isAPIPath 判断路径是否属于只读 JSON API；其余路径归 Web UI。
 func isAPIPath(p string) bool {
 	return p == "/v1" || strings.HasPrefix(p, "/v1/")
+}
+
+// isJSONContent 报告请求体是否按「会话 + 事件」的 JSON 处理。
+func isJSONContent(r *http.Request) bool {
+	ct := r.Header.Get("Content-Type")
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = ct[:i]
+	}
+	return strings.EqualFold(strings.TrimSpace(ct), "application/json")
 }
 
 // authorized 校验 Authorization: Bearer <token>。
