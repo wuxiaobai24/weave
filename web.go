@@ -22,12 +22,8 @@ const (
 	webSessionsPerPage = 30
 	// webSearchPerPage 是搜索页每页命中数。
 	webSearchPerPage = 30
-	// webSessionPerPage 是会话详情每页消息数。
-	webSessionPerPage = 200
 	// webTimelineLimit 是时间线单次渲染的最大条目数。
 	webTimelineLimit = 300
-	// foldLines 是消息正文超过多少行开始折叠。
-	foldLines = 40
 )
 
 // tokenEqual 常数时间比较两个令牌。
@@ -111,6 +107,10 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 			s.handleWebSession(ctx, w, r, id)
 			return
 		}
+		if id, ok := webSessionRawID(r.URL.Path); ok {
+			s.handleWebSessionRaw(ctx, w, r, id)
+			return
+		}
 		if _, _, ok := reviewPath(r.URL.Path); ok {
 			s.handleWebReview(ctx, w, r)
 			return
@@ -150,6 +150,15 @@ func webSessionID(path string) (int64, bool) {
 		return 0, false
 	}
 	return id, true
+}
+
+// webSessionRawID 从 /s/{id}/raw 里取出 id。
+func webSessionRawID(path string) (int64, bool) {
+	rest, ok := strings.CutSuffix(path, "/raw")
+	if !ok {
+		return 0, false
+	}
+	return webSessionID(rest)
 }
 
 // pageCommon 是每个页面都有的字段：shell 的标题、搜索框、侧栏与页脚。
@@ -327,7 +336,7 @@ type timelinePage struct {
 	Label     string
 	Empty     bool
 	Truncated bool
-	Stats     statsView
+	Cards     statsView
 }
 
 // handleWebTimeline 渲染 `/`：默认近 3 天，按天分组，顶部带统计条。
@@ -355,7 +364,7 @@ func (s *Server) handleWebTimeline(ctx context.Context, w http.ResponseWriter, r
 	}
 
 	p := timelinePage{pageCommon: s.common(ctx, r, "时间线"), Label: windowLabel(days),
-		Stats: statsViewOf(st)}
+		Cards: statsViewOf(st)}
 	// 档位按天数列出，末尾补上「全部」；数字与当前窗口来自同一次聚合。
 	for i, d := range webWindows {
 		p.Switch = append(p.Switch, dayWindow{Label: fmt.Sprintf("%s · %d", windowLabel(d), counts[i+1]),
@@ -426,11 +435,6 @@ func statsViewOf(st webStats) statsView {
 	}
 }
 
-// sessionRow 是会话列表里的一张卡片。
-type sessionRow struct {
-	Card cardView
-}
-
 // sessionsPage 是会话列表页面。
 type sessionsPage struct {
 	pageCommon
@@ -490,8 +494,7 @@ func (s *Server) handleWebSessions(ctx context.Context, w http.ResponseWriter, r
 		Offset:     offset,
 	}
 	for _, it := range list {
-		p.Rows = append(p.Rows, sessionRow{newCard(it.ID, fmtTS(it.StartedAt), it.Title,
-			it.Machine, it.Harness, it.Model, it.StartedAt, it.EndedAt, it.NMsg)})
+		p.Rows = append(p.Rows, newListRow(it))
 	}
 	p.Prev = pageHref("/sessions", r.URL.Query(), offset-limit, offset > 0)
 	p.Next = pageHref("/sessions", r.URL.Query(), offset+limit, offset+len(list) < total)
@@ -514,38 +517,16 @@ func pageHref(path string, q url.Values, off int, ok bool) string {
 	return path
 }
 
-// msgView 是会话详情里的一条消息。
-type msgView struct {
-	Seq     int
-	Role    string
-	Kind    string
-	Class   string
-	T       string
-	Summary string
-	Tool    bool
-	Head    string
-	Tail    string
-	Rest    int
-	Fold    bool
-}
-
-// sessionDetailPage 是会话详情页面。
-type sessionDetailPage struct {
-	pageCommon
-	S         Session
-	StartedAt string
-	EndedAt   string
-	Summary   string
-	Msgs      []msgView
-	Total     int
-	Offset    int
-	Prev      string
-	Next      string
-}
-
-// handleWebSession 渲染 `/s/{id}`：元信息 + 摘要 + 消息流。
+// handleWebSession 渲染 `/s/{id}`：一行元信息 + transcript 消息流。
+// `?before=<seq>&limit=N` 取 seq<before 的最后 N 条，默认渲染最新一页。
 func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r *http.Request, id int64) {
-	offset, err := intParam(r, "offset", 0, 0)
+	limit, err := intParam(r, "limit", webSessionPerPage, 1)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
+		return
+	}
+	limit = min(limit, 500)
+	before, err := intParam(r, "before", 0, 0)
 	if err != nil {
 		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
 		return
@@ -559,13 +540,25 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	limit, err := intParam(r, "limit", webSessionPerPage, 1)
+	sp, err := querySessionSpan(ctx, s.DB, id)
 	if err != nil {
-		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	limit = min(limit, 1000)
-	evs, err := SessionEvents(ctx, s.DB, id, limit, offset)
+	if before <= 0 || before > sp.MaxSeq+1 {
+		before = sp.MaxSeq + 1
+	}
+	evs, err := querySessionEventsBefore(ctx, s.DB, id, before, limit)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	first, err := querySessionFirstText(ctx, s.DB, id)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	firstBefore, err := querySessionFirstBefore(ctx, s.DB, id, limit, sp)
 	if err != nil {
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
 		return
@@ -573,90 +566,27 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 	p := sessionDetailPage{
 		pageCommon: s.common(ctx, r, sess.Harness+" 会话"),
 		S:          sess,
-		StartedAt:  fmtTS(sess.StartedAt),
-		EndedAt:    fmtTS(sess.EndedAt),
-		Total:      sess.NMsg,
-		Offset:     offset,
+		Head:       sessionHead(sess),
+		Meta:       sessionMeta(sess),
+		Summary:    sessionLead(sess.Title, first),
+		Span:       spanText(evs, sp),
+		Per:        limit,
 	}
-	p.Summary = sessionSummary(evs)
-	for _, e := range evs {
-		p.Msgs = append(p.Msgs, msgViewOf(e))
+	srcPath, err := querySessionSrcPath(ctx, s.DB, id)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
 	}
-	p.Prev = pageHref("/s/"+strconv.FormatInt(id, 10), r.URL.Query(), offset-limit, offset > 0)
-	p.Next = pageHref("/s/"+strconv.FormatInt(id, 10), r.URL.Query(), offset+limit, offset+len(evs) < sess.NMsg)
+	if srcPath != "" {
+		p.SrcHref = "/s/" + strconv.FormatInt(id, 10) + "/raw"
+	}
+	p.Blocks = buildTranscript(evs)
+	oldest, newest := sp.MinSeq, sp.MaxSeq+1
+	if len(evs) > 0 {
+		oldest, newest = evs[0].Seq, evs[len(evs)-1].Seq
+	}
+	p.Links = sessionLinksOf(id, limit, sp, oldest, newest, firstBefore)
 	s.render(w, http.StatusOK, webTmplSession, p)
-}
-
-// sessionSummary 取首条用户消息做摘要，取不到返回空。
-func sessionSummary(evs []Event) string {
-	for _, e := range evs {
-		if e.Role == "user" && e.Kind == "message" {
-			return cutRunes(squeeze(e.Text), 400)
-		}
-	}
-	return ""
-}
-
-// msgViewOf 把一条事件转成渲染视图：tool 类折叠，长文本折叠，reasoning 走灰斜体。
-func msgViewOf(e Event) msgView {
-	v := msgView{Seq: e.Seq, Role: e.Role, Kind: e.Kind, T: fmtTS(e.TS), Class: roleClass(e)}
-	if e.Kind == "tool_call" || e.Kind == "tool_result" {
-		v.Tool = true
-		v.Summary = toolSummary(e)
-	}
-	v.Head, v.Tail, v.Rest = foldText(e.Text)
-	v.Fold = v.Rest > 0
-	return v
-}
-
-// roleClass 给消息体一个样式类名。
-func roleClass(e Event) string {
-	if e.Kind == "reasoning" {
-		return "reasoning"
-	}
-	switch e.Role {
-	case "user", "assistant", "system", "tool":
-		return e.Role
-	}
-	return "other"
-}
-
-// toolSummary 生成折叠标题，如「▸ exec · ls -la · 3 行」或「✓ 输出 · exit 0」。
-func toolSummary(e Event) string {
-	mark, fallback := "▸", "调用"
-	if e.Kind == "tool_result" {
-		mark, fallback = "✓", "输出"
-	}
-	name := e.Tool
-	if name == "" {
-		name = fallback
-	}
-	first := ""
-	n := 0
-	for _, ln := range strings.Split(e.Text, "\n") {
-		if s := strings.TrimSpace(ln); s != "" && first == "" {
-			first = squeeze(s)
-		}
-		n++
-	}
-	first = cutRunes(first, 80)
-	if first == "" {
-		first = "（空）"
-	}
-	out := mark + " " + name + " · " + first
-	if n > 1 {
-		out += " · " + strconv.Itoa(n) + " 行"
-	}
-	return out
-}
-
-// foldText 把超过 foldLines 行的正文拆成前段与折叠段。
-func foldText(s string) (string, string, int) {
-	lines := strings.Split(s, "\n")
-	if len(lines) <= foldLines {
-		return s, "", 0
-	}
-	return strings.Join(lines[:foldLines], "\n"), strings.Join(lines[foldLines:], "\n"), len(lines) - foldLines
 }
 
 // hitView 是搜索页的一条命中。
@@ -724,7 +654,7 @@ func (s *Server) handleWebSearch(ctx context.Context, w http.ResponseWriter, r *
 	for _, h := range hits {
 		p.Hits = append(p.Hits, hitView{
 			ID: h.SID, Ref: strconv.FormatInt(h.SID, 10) + ":" + strconv.Itoa(h.Seq),
-			TS: fmtTS(h.TS), Machine: h.Machine, Harness: h.Harness, Title: h.Title,
+			TS: fmtTS(h.TS), Machine: h.Machine, Harness: h.Harness, Title: listTitle(h.Title),
 			Snippet: highlight(Snippet(h.Text, q, 140), q), SrcPath: h.Path, Line: h.Line,
 		})
 	}

@@ -96,14 +96,14 @@ func TestWebSessionsList(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /sessions = %d", code)
 	}
-	if n := strings.Count(body, `class="sess`); n != 1 {
+	if n := strings.Count(body, `class="srow`); n != 1 {
 		t.Fatalf("limit=1 渲染了 %d 条", n)
 	}
 	if !strings.Contains(body, "/s/"+strconv.FormatInt(id, 10)) {
 		t.Fatalf("列表缺会话链接")
 	}
 	_, _, body = get(t, srv, "/sessions?machine=nope", nil)
-	if strings.Contains(body, `class="sess`) {
+	if strings.Contains(body, `class="srow`) {
 		t.Fatal("machine=nope 仍列出了会话")
 	}
 	if code, _, _ := get(t, srv, "/sessions?since=7x", nil); code != http.StatusBadRequest {
@@ -119,13 +119,15 @@ func TestWebSessionDetail(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET %s = %d", path, code)
 	}
-	for _, want := range []string{`class="msg msg-0`, "<dt>machine</dt>", "<dt>harness</dt>", "<dt>cwd</dt>"} {
+	for _, want := range []string{`class="tl-item tl-user" id="m0"`, `class="smeta"`, "testbox",
+		"pi", "/proj", `class="tl-item tl-assistant"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("%s 缺 %q", path, want)
 		}
 	}
-	// fixture 里的 toolResult 必须折叠成 <details>。
-	if !strings.Contains(body, `<details class="tool">`) {
+	// fixture 里的 toolResult 必须折叠进工具组。
+	if !strings.Contains(body, `<details class="tl-tools">`) ||
+		!strings.Contains(body, `次工具`) {
 		t.Fatalf("%s 里 tool 消息没有折叠", path)
 	}
 	if code, _, _ := get(t, srv, "/s/999999", nil); code != http.StatusNotFound {
@@ -143,7 +145,7 @@ func TestWebSearchHighlight(t *testing.T) {
 	if !strings.Contains(body, "<mark>超时</mark>") {
 		t.Fatalf("搜索页没有 <mark> 高亮")
 	}
-	if !strings.Contains(body, `class="sess hit"`) {
+	if !strings.Contains(body, `<li class="hit">`) {
 		t.Fatalf("搜索页没有命中条目")
 	}
 	// 无 q 时只出表单，仍然 200。
@@ -321,7 +323,7 @@ func TestCardTitleClamp(t *testing.T) {
 	}
 	for _, path := range []string{"/sessions", "/?days=0"} {
 		_, _, body := get(t, srv, path, nil)
-		hits := regexp.MustCompile(`class="cname"><a href="/s/\d+">([^<]*)`).FindAllStringSubmatch(body, -1)
+		hits := regexp.MustCompile(`class="(?:cname"><a|sname") href="/s/\d+">([^<]*)`).FindAllStringSubmatch(body, -1)
 		if len(hits) == 0 {
 			t.Fatalf("%s 没有卡片标题", path)
 		}
@@ -331,9 +333,10 @@ func TestCardTitleClamp(t *testing.T) {
 			}
 		}
 	}
+	// 详情页 h1 用票号规则改写，原文完整留在 title 属性里。
 	_, _, body := get(t, srv, "/s/"+strconv.FormatInt(id, 10), nil)
-	if !strings.Contains(body, long) {
-		t.Fatal("详情页不该截断标题")
+	if !strings.Contains(body, `title="`+long+`"`) {
+		t.Fatal("详情页丢了原文标题")
 	}
 }
 

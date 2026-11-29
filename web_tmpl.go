@@ -20,8 +20,8 @@ body{
   min-height:100vh;display:flex;flex-direction:column;
 }
 pre,code,.sid,.path,.tx,.hunkhead,.no,.sg{font-family:var(--mono)}
-.msg>pre{font-family:inherit}
-.msg.r-tool>pre,.msg details.tool pre{font-family:var(--mono)}
+.tl-item>pre,.tl-tools .ti{font-family:inherit}
+pre.code{font-family:var(--mono);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
 a{color:var(--accent);text-decoration:none}
 a:hover{text-decoration:underline}
 /* 骨架：宽屏左侧固定导航 + 右侧内容列，窄屏回到顶部 pill。 */
@@ -135,35 +135,87 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
 .kv div{min-width:0}
 .kv dt{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
 .kv dd{margin:0;overflow-wrap:anywhere}
-.msgs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
-.msg{border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;background:var(--panel);padding:8px 12px;min-width:0}
-.msg.r-user{border-left-color:var(--h2)}
-.msg.r-assistant{border-left-color:var(--accent)}
-.msg.r-tool{border-left-color:var(--h1)}
-.msg.r-system{border-left-color:var(--dim)}
-.mhead{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:12px;color:var(--dim);margin-bottom:6px}
-.mhead .role{color:var(--ink);font-weight:600}
-.mhead .kind{color:var(--accent)}
-.mhead .seq{margin-left:auto}
+/* 会话详情：页头压到一行元信息，消息流按 terminal transcript 排版。 */
+.shead{position:relative;padding-right:8.5em;margin:0 0 6px}
+.shead h1{font-size:17px;margin:0 0 4px}
+.shead .sraw{position:absolute;right:0;top:2px;font-size:12px;color:var(--dim)}
+.shead .sraw:hover{color:var(--accent)}
+.smeta{margin:0;color:var(--dim);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.slead{margin:8px 0 0;color:var(--dim);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sspan{margin:10px 0 0;color:var(--faint);font-size:11.5px;letter-spacing:.04em}
+.tl{margin:8px 0 0;border-top:1px solid var(--line)}
+.tl-item{border-left:2px solid var(--dim);padding:8px 0 8px 12px;min-width:0}
+.tl-item.tl-user{border-left-color:var(--dim)}
+.tl-item.tl-assistant{border-left-color:var(--accent)}
+.tl-item.tl-reasoning{border-left-color:var(--line)}
+.tl-item.tl-reasoning>pre{color:var(--dim);font-style:italic}
+.tl-item.tl-system,.tl-item.tl-other{border-left-color:var(--line)}
+.tl-h{display:flex;gap:8px;align-items:baseline;font-size:11.5px;color:var(--faint);margin:0 0 2px}
+.tl-h .tl-role{color:var(--dim);letter-spacing:.04em}
+.tl-h .tl-seq{margin-left:auto;font-family:var(--mono)}
+.tl-item>pre{font-size:13.5px;line-height:1.55;margin:2px 0 0}
+.tl-reasoning>pre{color:var(--dim);font-style:italic}
+.tl-item>pre.code,.tl-item details>pre.code{font-size:12.5px;line-height:1.5}
+details.tl-more,details.tl-tools{min-width:0;margin:4px 0 0}
+details.tl-more>summary,details.tl-tools>summary{cursor:pointer;list-style:none;overflow-wrap:anywhere}
+details.tl-more>summary::marker,details.tl-tools>summary::marker{content:""}
+details.tl-more>summary::-webkit-details-marker,details.tl-tools>summary::-webkit-details-marker{display:none}
+details.tl-more>summary{color:var(--accent);font-size:12px;padding:2px 0}
+details.tl-more[open]>summary{margin-bottom:4px}
+details.tl-tools{border-left:2px solid var(--line);padding:2px 0 2px 12px;margin:6px 0 6px 2px}
+details.tl-tools>summary{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:12px;color:var(--dim)}
+details.tl-tools>summary:hover{color:var(--ink)}
+details.tl-tools .tt-mark{color:var(--h1)}
+details.tl-tools[open] .tt-mark{color:var(--accent)}
+details.tl-tools .tt-n{color:var(--ink)}
+details.tl-tools .tt-names{font-family:var(--mono);font-size:11.5px}
+details.tl-tools .tt-sep{color:var(--faint)}
+details.tl-tools .tt-lines{color:var(--faint);font-family:var(--mono);font-size:11.5px}
+details.tl-tools .tt-t{margin-left:auto;color:var(--faint);font-family:var(--mono);font-size:11.5px}
+details.tl-tools .tt-t{margin-left:0}
+.tl-tools .ti{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;font-size:12px;color:var(--dim);padding:1px 0;overflow-wrap:anywhere}
+.tl-tools .ti-seq,.tl-tools .ti-lines{font-family:var(--mono);color:var(--faint);white-space:nowrap}
+.tl-tools .ti-sep{color:var(--faint)}
+.tl-tools .ti-name{color:var(--ink);white-space:nowrap}
+.tl-tools .ti-head{flex:1 1 12em;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-older{margin:8px 0 0;font-size:12.5px}
+.tl-older a{color:var(--accent)}
+/* 会话列表：一行时间 + 标题 + 徽章，第二行摘要 + 模型/时长。 */
+.slist{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.srow{display:flex;flex-direction:column;gap:1px;padding:7px 10px 7px 11px;border-left:3px solid var(--dim);border-bottom:1px solid var(--line);min-width:0}
+.srow:hover{background:var(--panel)}
+.srow.hb-pi{border-left-color:var(--accent)}
+.srow.hb-omp{border-left-color:var(--h1)}
+.srow.hb-codex{border-left-color:var(--h2)}
+.srow.hb-claude{border-left-color:var(--h3)}
+.srow.hb-hermes{border-left-color:var(--ok)}
+.srow .s1,.srow .s2{display:flex;gap:10px;align-items:baseline;min-width:0}
+.srow .st{font-family:var(--mono);font-size:11.5px;color:var(--faint);white-space:nowrap}
+.srow .sname{color:var(--ink);font-weight:600;font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .sname:hover{color:var(--accent)}
+.srow .sbody{font-size:11.5px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.srow .smeta{margin-left:auto;font-size:11.5px;color:var(--faint);white-space:nowrap}
+.srow .s2 .smeta{color:var(--dim)}
+details.more{min-width:0}
+details.more>summary{cursor:pointer;color:var(--accent);font-size:12.5px;padding:4px 0}
+details.more[open]>summary{margin-bottom:4px}
 pre{
   margin:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;
   font:inherit;max-width:100%;
 }
-.r-reasoning pre{color:var(--dim);font-style:italic}
-details.tool,details.more{min-width:0}
-details.tool>summary{
-  cursor:pointer;color:var(--h1);font-size:12.5px;overflow-wrap:anywhere;
-  list-style:none;
+/* 搜索命中：两行片段，元信息压成一行。 */
+.hits{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.hit{padding:8px 10px 8px 11px;border-left:2px solid var(--accent);border-bottom:1px solid var(--line);min-width:0}
+.hit:hover{background:var(--panel)}
+.hit .h1l{display:flex;gap:10px;align-items:baseline;font-size:11.5px;color:var(--dim);min-width:0}
+.hit .ref{color:var(--accent);font-family:var(--mono);white-space:nowrap}
+.hit .hit-title{flex:1 1 auto;color:var(--ink);font-size:12.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hit .hmeta{color:var(--faint);white-space:nowrap}
+.hit .snip{
+  margin:2px 0 0;font-size:12.5px;line-height:1.5;overflow-wrap:anywhere;word-break:break-word;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;
 }
-details.tool>summary::marker{content:""}
-details.tool>summary::-webkit-details-marker{display:none}
-details.tool[open]>summary{margin-bottom:6px;color:var(--accent)}
-details.more>summary{cursor:pointer;color:var(--accent);font-size:12.5px;padding:4px 0}
-details.more[open]>summary{margin-bottom:4px}
-.hit{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;background:var(--panel);padding:8px 12px;margin-bottom:10px;min-width:0}
-.hit .hhead{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--dim);margin-bottom:4px}
-.hit .ref{color:var(--accent)}
-.hit .snip{overflow-wrap:anywhere;word-break:break-word}
+.hit .hsrc{margin:2px 0 0;font-family:var(--mono);font-size:11px;color:var(--faint);overflow-wrap:anywhere}
 mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2px}
 .filters{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-bottom:14px}
 .filters label{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;min-width:0}
@@ -307,6 +359,11 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 .themes .chips i{width:22px;height:14px;border-radius:3px;border:1px solid var(--line);display:block}
 @media (max-width:760px){
   .layout{grid-template-columns:minmax(0,1fr);padding:12px}
+  .shead{padding-right:7.2em}
+  .srow .st{display:none}
+  .shead .sraw{font-size:11.5px}
+  .hit .hmeta{font-size:10.5px}
+  .tl-item{padding:6px 0 6px 10px}
   .wrap,.wiki{grid-template-columns:minmax(0,1fr)}
   aside{display:none}
   .wiki .side{display:none}
@@ -420,10 +477,10 @@ const shellTmpl = `<!DOCTYPE html>
 const timelineTmpl = `{{define "body"}}
 <h1>{{.Label}}</h1>
 <div class="statbar">
-  <div class="stat"><div class="sl">今日会话</div><div class="sv">{{.Stats.Sessions}}</div><div class="sn">{{.Stats.SessNote}}</div></div>
-  <div class="stat"><div class="sl">今日事件</div><div class="sv">{{.Stats.Events}}</div><div class="sn">{{.Stats.EvNote}}</div></div>
-  <div class="stat"><div class="sl">活跃 harness</div><div class="sv">{{.Stats.Harness}}</div><div class="sn">{{.Stats.HarNames}} · {{.Stats.HarNote}}</div></div>
-  <div class="stat"><div class="sl">wiki</div><div class="sv">{{.Stats.Wiki}}</div><div class="sn">{{.Stats.WikiNote}}</div></div>
+  <div class="stat"><div class="sl">今日会话</div><div class="sv">{{.Cards.Sessions}}</div><div class="sn">{{.Cards.SessNote}}</div></div>
+  <div class="stat"><div class="sl">今日事件</div><div class="sv">{{.Cards.Events}}</div><div class="sn">{{.Cards.EvNote}}</div></div>
+  <div class="stat"><div class="sl">活跃 harness</div><div class="sv">{{.Cards.Harness}}</div><div class="sn">{{.Cards.HarNames}} · {{.Cards.HarNote}}</div></div>
+  <div class="stat"><div class="sl">wiki</div><div class="sv">{{.Cards.Wiki}}</div><div class="sn">{{.Cards.WikiNote}}</div></div>
 </div>
 <div class="switch">
 {{range .Switch}}  <a{{if .Active}} class="on"{{end}} href="{{.Href}}">{{.Label}}</a>
@@ -444,7 +501,7 @@ const timelineTmpl = `{{define "body"}}
 {{end}}
 {{end}}`
 
-// sessionsTmpl 是会话列表的正文。
+// sessionsTmpl 是会话列表的正文：每行两行字，标题走票号改写。
 const sessionsTmpl = `{{define "body"}}
 <h1>会话 <span class="n">共 {{.Total}} 个</span></h1>
 <form class="filters" method="get" action="/sessions">
@@ -456,14 +513,13 @@ const sessionsTmpl = `{{define "body"}}
   <label>since<input name="since" value="{{.Since}}" size="8" placeholder="7d / 24h"></label>
   <button type="submit">过滤</button>
 </form>
-<div class="grid2">
-{{range .Rows}}<div class="sess card{{.Card.Bar}}">
-  <div class="chead"><span class="ct">{{.Card.T}}</span><span class="cname"><a href="/s/{{.Card.ID}}">{{.Card.Title}}</a></span><span class="cbadge">{{.Card.Harness}} · {{.Card.NMsg}} 条</span></div>
-  <div class="cbody">{{.Card.Body}}</div>
-  <div class="cfoot"><span class="cmeta">{{.Card.Machine}} · {{with .Card.Model}}{{.}}{{else}}—{{end}} · {{.Card.Dur}}</span><a class="copen" href="/s/{{.Card.ID}}">打开 →</a></div>
-</div>
-{{else}}<p class="empty">没有符合条件的会话。</p>
-{{end}}</div>
+<ul class="slist">
+{{range .Rows}}  <li class="srow{{.Bar}}">
+    <div class="s1"><span class="st">{{.T}}</span><a class="sname" href="/s/{{.ID}}">{{.Title}}</a><span class="smeta">{{.Harness}} · {{.NMsg}} 条</span></div>
+    <div class="s2"><span class="sbody">{{.Body}}</span><span class="smeta">{{with .Model}}{{.}}{{else}}—{{end}} · {{.Dur}}</span></div>
+  </li>
+{{else}}  <li class="empty">没有符合条件的会话。</li>
+{{end}}</ul>
 <div class="pager">
 {{if .Prev}}  <a href="{{.Prev}}">← 上一页</a>{{else}}  <span class="muted">← 上一页</span>{{end}}
   <span class="muted">offset {{.Offset}}</span>
@@ -471,40 +527,38 @@ const sessionsTmpl = `{{define "body"}}
 </div>
 {{end}}`
 
-// sessionTmpl 是会话详情的正文。
+// segTmpl 递归渲染消息正文的段：折起来的段展开后仍是同一种段。
+const segTmpl = `{{define "segs"}}{{range .}}{{if .Fold}}    <details class="tl-more"><summary>{{.Label}}</summary>
+{{if .Sub}}{{template "segs" .Sub}}{{else}}    <pre{{if .Code}} class="code"{{end}}>{{.Text}}</pre>
+{{end}}    </details>
+{{else}}    <pre{{if .Code}} class="code"{{end}}>{{.Text}}</pre>
+{{end}}{{end}}{{end}}`
+
+// sessionTmpl 是会话详情的正文：一行元信息 + transcript 消息流 + 分页。
 const sessionTmpl = `{{define "body"}}
 <div class="narrow">
-<h1>{{.S.Title}}</h1>
-<section class="box">
-  <dl class="kv">
-    <div><dt>machine</dt><dd>{{.S.Machine}}</dd></div>
-    <div><dt>harness</dt><dd>{{.S.Harness}}</dd></div>
-    <div><dt>model</dt><dd>{{with .S.Model}}{{.}}{{else}}—{{end}}</dd></div>
-    <div><dt>消息数</dt><dd>{{.Total}}</dd></div>
-    <div><dt>开始</dt><dd>{{.StartedAt}}</dd></div>
-    <div><dt>结束</dt><dd>{{.EndedAt}}</dd></div>
-    <div><dt>cwd</dt><dd>{{with .S.Cwd}}{{.}}{{else}}—{{end}}</dd></div>
-    <div><dt>id</dt><dd>{{.S.ID}}</dd></div>
-  </dl>
-</section>
-{{with .Summary}}<section class="box"><h2 style="margin-top:0">摘要</h2><p class="snip">{{.}}</p></section>{{end}}
-<ol class="msgs">
-{{range .Msgs}}  <li class="msg msg-{{.Seq}} r-{{.Class}}" id="m{{.Seq}}">
-    <div class="mhead"><span class="role">{{.Role}}</span><span class="kind">{{.Kind}}</span><span>{{.T}}</span><span class="seq">#{{.Seq}}</span></div>
-{{if .Tool}}    <details class="tool"><summary>{{.Summary}}</summary>
-      <pre>{{.Head}}</pre>
-{{if .Fold}}      <details class="more"><summary>展开剩余 {{.Rest}} 行</summary><pre>{{.Tail}}</pre></details>
-{{end}}    </details>
-{{else if .Fold}}    <pre>{{.Head}}</pre>
-    <details class="more"><summary>展开剩余 {{.Rest}} 行</summary><pre>{{.Tail}}</pre></details>
-{{else}}    <pre>{{.Head}}</pre>
-{{end}}  </li>
-{{else}}  <li class="empty">这个会话没有消息。</li>
-{{end}}</ol>
+<header class="shead">
+  <h1 title="{{.S.Title}}">{{.Head}}</h1>
+{{with .SrcHref}}  <a class="sraw" href="{{.}}">打开原始文件 →</a>
+{{end}}  <p class="smeta">{{range $i, $m := .Meta}}{{if $i}} · {{end}}{{$m}}{{end}}</p>
+</header>
+{{with .Summary}}<p class="slead">{{.}}</p>
+{{end}}<p class="sspan">{{.Span}}</p>
+{{if .Links.Older}}<p class="tl-older"><a href="{{.Links.Older}}" rel="prev">↑ 加载更早的 {{.Per}} 条</a></p>
+{{end}}<div class="tl">
+{{range .Blocks}}{{if .Group}}  <details class="tl-tools">
+    <summary><span class="tt-mark">▸</span><span class="tt-n">{{.N}} 次工具</span><span class="tt-sep">·</span><span class="tt-names">{{.Names}}</span><span class="tt-sep">·</span><span class="tt-lines">共 {{.Lines}} 行</span>{{with .T}}<span class="tt-t">{{.}}</span>{{end}}</summary>
+{{range .Items}}    <div class="ti"><span class="ti-seq">#{{.Seq}}</span><span class="ti-name">{{.Name}}</span><span class="ti-sep">·</span><span class="ti-lines">{{.Lines}} 行</span><span class="ti-sep">·</span><span class="ti-head">{{.Head}}</span></div>
+{{end}}  </details>
+{{else}}  <article class="tl-item {{.Role}}" id="m{{.Seq}}">
+    <div class="tl-h"><span class="tl-role">{{.Label}}</span>{{with .T}}<span class="tl-t">{{.}}</span>{{end}}<span class="tl-seq">#{{.Seq}}</span></div>
+{{template "segs" .Segs}}  </article>
+{{end}}{{else}}  <p class="empty">这个会话没有消息。</p>
+{{end}}</div>
 <div class="pager">
-{{if .Prev}}  <a href="{{.Prev}}">← 上一页</a>{{else}}  <span class="muted">← 上一页</span>{{end}}
-  <span class="muted">offset {{.Offset}}</span>
-{{if .Next}}  <a href="{{.Next}}">下一页 →</a>{{else}}  <span class="muted">下一页 →</span>{{end}}
+{{if .Links.Older}}  <a href="{{.Links.Older}}" rel="prev">← 加载更早的 {{.Per}} 条</a>{{else}}  <span class="muted">← 加载更早</span>{{end}}
+  <span class="muted">{{if .Links.First}}<a href="{{.Links.First}}">最早</a> · {{end}}{{if .Links.Last}}<a href="{{.Links.Last}}">最新</a>{{end}}</span>
+{{if .Links.Newer}}  <a href="{{.Links.Newer}}" rel="next">加载更新 →</a>{{else}}  <span class="muted">加载更新 →</span>{{end}}
 </div>
 </div>
 {{end}}`
@@ -520,13 +574,14 @@ const searchTmpl = `{{define "body"}}
   <button type="submit">搜索</button>
 </form>
 {{if .Searched}}{{if .Total}}<p class="muted">共 {{.Total}} 条命中</p>{{end}}{{end}}
-{{range .Hits}}<article class="sess hit">
-  <div class="hhead"><a class="ref" href="/s/{{.ID}}">{{.Ref}}</a><span>{{.TS}}</span><span class="tag">{{.Machine}}</span><span class="tag p{{hclass .Harness}}">{{.Harness}}</span></div>
-  <div class="snip">{{.Snippet}}</div>
-  <div class="hhead"><span>源 {{.SrcPath}}:{{.Line}}</span></div>
-</article>
-{{else}}{{if .Searched}}<p class="empty">没有命中。</p>{{else}}<p class="empty">输入关键词开始搜索。</p>{{end}}
-{{end}}
+<ul class="hits">
+{{range .Hits}}  <li class="hit">
+    <div class="h1l"><a class="ref" href="/s/{{.ID}}">{{.Ref}}</a><span class="hit-title">{{.Title}}</span><span class="hmeta">{{.TS}} · {{.Machine}} · {{.Harness}}</span></div>
+    <div class="snip">{{.Snippet}}</div>
+    <div class="hsrc">{{.SrcPath}}:{{.Line}}</div>
+  </li>
+{{else}}  <li class="empty">{{if .Searched}}没有命中。{{else}}输入关键词开始搜索。{{end}}</li>
+{{end}}</ul>
 <div class="pager">
 {{if .Prev}}  <a href="{{.Prev}}">← 上一页</a>{{else}}  <span class="muted">← 上一页</span>{{end}}
   <span class="muted">offset {{.Offset}}</span>
@@ -819,7 +874,7 @@ func mustTmpl(body string) *template.Template {
 var (
 	webTmplTimeline  = mustTmpl(timelineTmpl)
 	webTmplSessions  = mustTmpl(sessionsTmpl)
-	webTmplSession   = mustTmpl(sessionTmpl)
+	webTmplSession   = mustTmpl(segTmpl + sessionTmpl)
 	webTmplSearch    = mustTmpl(searchTmpl)
 	webTmplError     = mustTmpl(errTmpl)
 	webTmplWikiIndex = mustTmpl(wikiIndexTmpl)

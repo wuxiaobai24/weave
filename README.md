@@ -217,7 +217,8 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 | --- | --- |
 | `GET /` | 仪表盘：顶部统计条 + 卡片流时间线，默认近 3 天（本地时区）按天分组，`?days=1` / `3` / `7` / `0`（全部）切窗口，档位上的数字是同一次聚合的条目数 |
 | `GET /sessions` | 会话列表，支持 `machine` `harness` `since` `limit` `offset` |
-| `GET /s/{id}` | 会话详情：元信息 + 摘要 + 消息流，支持 `limit` `offset` |
+| `GET /s/{id}` | 会话详情：一行元信息 + transcript 消息流，默认最后 80 条，`?before=<seq>&limit=N` 往前翻 |
+| `GET /s/{id}/raw` | 会话归档的原始 JSONL（`text/plain`） |
 | `GET /search` | 搜索结果页，`q` 必填，服务端把命中词包成 `<mark>` |
 | `GET /wiki` | 页面树（按目录分组）+ 最近修改 |
 | `GET /wiki/{path}` | 渲染正文（goldmark + GFM），右侧反链、出链与 sources 列表 |
@@ -229,8 +230,15 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 `/login?next=<原地址>`；带 `?token=<有效 token>` 的访问会写 cookie 后跳回同一地址。
 `--no-auth`（token 为空）时页面直接可访问。`/v1/*` 仍只认 Bearer，Web 的 cookie 不能进 API。
 
-tool 类消息（`tool_call` / `tool_result`）默认收进 `<details>`，summary 是「✓ 输出 · 首行 · N 行」
-这类一行摘要；正文超过 40 行同样折叠剩余行；`reasoning` 用灰色斜体。412px 宽下无横向滚动。
+会话详情的消息流按 transcript 排版：块与块之间没有边框，只有左侧 2px 竖线
+（user 走 `--dim`、assistant 走 `--accent`），上下 8px、左右 0 的间距加 12px 缩进；
+时间戳只在分钟变化时出现。相邻的 tool 事件合成一个 `<details>`，summary 是
+「▸ N 次工具 · 去重后的工具名 · 共 M 行」，展开后每条一行 `#seq 工具 · K 行 · 首行预览`。
+正文按 `longBodyLines` / `longBodyRunes` 的预算先显示前 12 行，其余折进「展开全文」；
+代码块（``` 围栏或连续代码行）走等宽加 `--panel2` 背景，超过 20 行默认收起。
+分页是服务端的：`?before=<seq>&limit=N` 取 seq 之前的最后 N 条，顶部给「加载更早」的普通链接，
+页脚给「最早 / 最新」跳转。会话列表每行两行字（时间 + 票号标题 + harness/条数，摘要 + 模型/时长），
+高度 58px。412px 宽下无横向滚动。
 
 wiki 正文里的 `[[target|alias]]` 渲染成 `<a href="/wiki/target">alias</a>`，sources 的 `44:120` 链接到
 `/s/44#m120`；反链区块列出所有 `wiki_links.to_path` 等于当前页的 `from_path`。
