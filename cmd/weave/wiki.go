@@ -17,7 +17,7 @@ func cmdWiki(args []string) error {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild|lint> ...")
+		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild|lint|comment|comments> ...")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -35,6 +35,10 @@ func cmdWiki(args []string) error {
 		return wikiRebuild(rest)
 	case "lint":
 		return wikiLint(rest)
+	case "comment":
+		return cmdWikiComment(rest)
+	case "comments":
+		return cmdWikiComments(rest)
 	}
 	return fmt.Errorf("未知的 wiki 子命令 %q", sub)
 }
@@ -58,13 +62,14 @@ func wikiRead(args []string) error {
 	fs := newFlags("wiki read")
 	section := fs.String("section", "", "只输出某个标题下的小节")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	withComments := fs.Bool("with-comments", false, "正文后附「批注」段，改页面前必读")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	dbPath := fs.String("db", "", "库文件路径，缺省 <data>/weave.db")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("用法: weave wiki read <path> [--section <h2>] [--json]")
+		return fmt.Errorf("用法: weave wiki read <path> [--section <h2>] [--json] [--with-comments]")
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -102,6 +107,47 @@ func wikiRead(args []string) error {
 	fmt.Print(pg.Body)
 	if !strings.HasSuffix(pg.Body, "\n") {
 		fmt.Println()
+	}
+	if *withComments {
+		return printCommentsSection(w, pg.Path)
+	}
+	return nil
+}
+
+// printCommentsSection 在正文后追加「批注」段：未解决的全部列出，已解决的给一行提示。
+func printCommentsSection(w *weave.Wiki, path string) error {
+	st := &weave.WikiCommentStore{DB: w.DB}
+	open, err := st.List(path, false)
+	if err != nil {
+		return err
+	}
+	all, err := st.List(path, true)
+	if err != nil {
+		return err
+	}
+	// 标题数的是顶层批注（线程条数），回复挂在各自线程下跟随展示。
+	threads := weave.ThreadsOf(open)
+	fmt.Printf("\n## 批注（%d 条未解决）\n", len(threads))
+	if len(threads) == 0 {
+		fmt.Println("没有未解决的批注。")
+	}
+	replies := map[int64][]weave.WikiComment{}
+	for _, c := range open {
+		if c.ParentID != 0 {
+			replies[c.ParentID] = append(replies[c.ParentID], c)
+		}
+	}
+	for _, th := range threads {
+		for _, c := range th.Comments {
+			fmt.Printf("- [%d] anchor:%s… 引用「%s」\n", c.ID, th.Anchor[:4], firstRunes(c.Quote, 40))
+			fmt.Printf("  %s @ %s: %s\n", c.Author, formatTS(c.CreatedAt), c.Body)
+			for _, r := range replies[c.ID] {
+				fmt.Printf("  ↳ [%d] %s @ %s: %s\n", r.ID, r.Author, formatTS(r.CreatedAt), r.Body)
+			}
+		}
+	}
+	if n := len(all) - len(open); n > 0 {
+		fmt.Printf("\n另有 %d 条已解决的批注（weave wiki comments %s --all 查看）\n", n, path)
 	}
 	return nil
 }

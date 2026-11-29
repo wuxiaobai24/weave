@@ -26,13 +26,17 @@ var cmdUsages = []cmdUsage{
 	{group: "产物", name: "artifact show", use: "weave artifact show <id> [--json]", desc: "看一条产物的字段与磁盘位置"},
 	{group: "产物", name: "artifact rm", use: "weave artifact rm <id>", desc: "删掉一条产物与它的文件"},
 
-	{group: "wiki", name: "wiki read", use: "weave wiki read <path> [--section <h2>] [--json]", desc: "读一个页面，可只取某个二级标题下的小节"},
+	{group: "wiki", name: "wiki read", use: "weave wiki read <path> [--section <h2>] [--json] [--with-comments]", desc: "读一个页面，可只取某个二级标题下的小节，--with-comments 附上未解决批注"},
 	{group: "wiki", name: "wiki write", use: "weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--force-publish] [--agent]", desc: "整页写入，带 --sources 与 --base-hash 冲突检测"},
 	{group: "wiki", name: "wiki patch", use: `weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]`, desc: "按字面替换局部内容"},
 	{group: "wiki", name: "wiki links", use: "weave wiki links <path>", desc: "列出页面的出链、反链与断链"},
 	{group: "wiki", name: "wiki ls", use: "weave wiki ls [--prefix topics/] [--json]", desc: "列出全部页面"},
 	{group: "wiki", name: "wiki rebuild", use: "weave wiki rebuild", desc: "从 wiki 目录重建索引表"},
 	{group: "wiki", name: "wiki lint", use: "weave wiki lint [--fix]", desc: "列出无来源页 / 断链页 / 孤儿页，--fix 把无来源的 published 降为 draft"},
+	{group: "wiki", name: "wiki comments", use: "weave wiki comments <path> [--json] [--all]", desc: "列出某页的段落批注，默认只看未解决"},
+	{group: "wiki", name: "wiki comment add", use: `weave wiki comment add <path> --quote "段落开头" --body "…"`, desc: "给一个段落留批注，--quote 前缀有歧义时改用 --anchor"},
+	{group: "wiki", name: "wiki comment reply", use: `weave wiki comment reply <id> --body "…"`, desc: "回复一条批注"},
+	{group: "wiki", name: "wiki comment resolve", use: "weave wiki comment resolve <id>", desc: "把一条批注标为已解决"},
 
 	{group: "评审", name: "review open", use: "weave review open --repo /abs/path --range HEAD~1..HEAD | HEAD..WORKTREE [--json]", desc: "对某个 diff 范围开一条评审线"},
 	{group: "评审", name: "review show", use: "weave review show <id> [--json] [--out]", desc: "看一条评审的 diff 与全部批注"},

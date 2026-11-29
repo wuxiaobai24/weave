@@ -429,6 +429,33 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
   .wrap{grid-template-columns:minmax(0,1fr)}
   .wrap .side{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
 }
+/* wiki 段落批注：块右侧的悬浮加号/角标、块下的新批注表单、页尾线程区。 */
+.md [data-a]{position:relative}
+.cmark{
+  position:absolute;right:-2px;top:2px;width:22px;height:22px;padding:0;
+  border-radius:50%;border:1px solid var(--line);background:var(--panel2);color:var(--dim);
+  font:600 13px/1 var(--mono);cursor:pointer;opacity:0;transition:opacity .12s;
+}
+[data-a]:hover>.cmark,.cmark:focus{opacity:1}
+.cmark.has{opacity:1;background:var(--accent);border-color:var(--accent);color:var(--bg)}
+.cnew{margin:8px 0 12px;padding:10px;border:1px solid var(--accent);border-radius:8px;background:var(--panel2)}
+.cnew textarea{width:100%;min-height:64px;font:inherit;padding:6px 8px;border-radius:6px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.cnewfoot{display:flex;gap:8px;margin-top:6px}
+.cthread{padding:10px 0;border-top:1px solid var(--line)}
+.cthread.flash{background:var(--panel2)}
+.cquote{color:var(--dim);font-style:italic;margin-bottom:6px}
+.cquote .corp{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 4px;margin-left:6px}
+.citem{padding:6px 0 6px 10px;border-left:2px solid var(--accent)}
+.citem.done{border-left-color:var(--dim);opacity:.65}
+.creply{margin:6px 0 0 14px;padding-left:8px;border-left:1px dashed var(--line)}
+.chead{display:flex;gap:10px;align-items:baseline;font-size:12px}
+.chead .cauthor{font-weight:600;color:var(--ink)}
+.chead .ctag{color:var(--ok);border:1px solid var(--ok);border-radius:4px;padding:0 4px}
+.cbody{margin:2px 0 4px;overflow-wrap:anywhere}
+.cact{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.creplybox textarea{min-height:48px;width:100%;font:inherit;padding:4px 6px;border-radius:6px;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink)}
 `
 
 // shellTmpl 是所有页面共用的外框：宽屏左栏导航、窄屏顶栏、内容区与页脚。
@@ -637,14 +664,87 @@ const wikiIndexTmpl = `{{define "body"}}
 </div>
 {{end}}`
 
-// wikiPageTmpl 是 /wiki/{path} 的正文：渲染后的 markdown + 被引用 + sources。
+// wikiPageTmpl 是 /wiki/{path} 的正文：渲染后的 markdown + 被引用 + sources + 批注。
 const wikiPageTmpl = `{{define "body"}}
-<div class="wiki">
+<div class="wiki"{{if .LoggedIn}} data-comment-url="{{.CommentURL}}" data-csrf="{{.CSRF}}" data-marks="{{.MarksJSON}}"{{end}}>
 <div>
 <h1>{{.Title}}</h1>
 <p class="muted"><span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
 {{if .Draft}}<p class="unverified">此页未标注来源，结论未经对话验证。</p>{{end}}
 <article class="box md">{{.Body}}</article>
+{{if .LoggedIn}}<script>
+(function(){
+  var root=document.querySelector('.wiki');
+  var url=root.getAttribute('data-comment-url');
+  var csrf=root.getAttribute('data-csrf');
+  var marks=JSON.parse(root.getAttribute('data-marks')||'{}');
+  // 每个带锚点的块：右侧挂一个加号，有未解决批注时换成数字角标。
+  Array.prototype.forEach.call(document.querySelectorAll('article.md [data-a]'),function(el){
+    var a=el.getAttribute('data-a');
+    var n=marks[a]||0;
+    var btn=document.createElement('button');
+    btn.type='button';
+    btn.className='cmark'+(n?' has':'');
+    btn.textContent=n?String(n):'+';
+    btn.title=n?'查看 '+n+' 条未解决批注':'给这一段加批注';
+    if(n){btn.addEventListener('click',function(){location.hash='a-'+a;});el.appendChild(btn);return;}
+    var box=null;
+    btn.addEventListener('click',function(){
+      if(box){box.parentNode.removeChild(box);box=null;return;}
+      box=document.createElement('form');
+      box.className='cnew';
+      box.method='post';
+      box.action=url;
+      box.innerHTML='<input type="hidden" name="csrf"><input type="hidden" name="anchor"><input type="hidden" name="quote">'+
+        '<textarea name="body" required placeholder="这一段的批注"></textarea>'+
+        '<span class="cnewfoot"><button type="submit">提交批注</button><button type="button" class="cx">取消</button></span>';
+      box.querySelector('[name=csrf]').value=csrf;
+      box.querySelector('[name=anchor]').value=a;
+      box.querySelector('[name=quote]').value=(el.textContent||'').slice(0,80);
+      box.querySelector('.cx').addEventListener('click',function(){box.parentNode.removeChild(box);box=null;});
+      el.parentNode.insertBefore(box,el.nextSibling);
+      box.querySelector('textarea').focus();
+    });
+    el.appendChild(btn);
+  });
+  // 从页面别处跳回来时把目标线程高亮一下。
+  function flash(){
+    var t=document.querySelector(location.hash?location.hash.replace(/([^A-Za-z0-9_-])/g,'\\$1'):'');
+    if(t){t.classList.add('flash');}
+  }
+  window.addEventListener('hashchange',flash);flash();
+})();
+</script>{{end}}
+<section class="blk box" id="comments">
+  <h2>批注 · {{.CommentOpen}}</h2>
+{{range $th := .Comments}}  <div class="cthread" id="a-{{$th.Anchor}}">
+    <div class="cquote">「{{$th.Quote}}」 <span class="n">anchor:{{$th.Short}}</span>{{if $th.Orphan}} <span class="corp">段落已改动，靠引用文字对齐</span>{{end}}</div>
+{{range $th.Items}}    <div class="citem{{if .Resolved}} done{{end}}" id="c{{.ID}}">
+      <div class="chead"><span class="cauthor">{{.Author}}</span><span class="n">{{.When}}</span>{{if .Resolved}}<span class="ctag">已解决</span>{{end}}</div>
+      <div class="cbody">{{.Body}}</div>
+{{range .Replies}}      <div class="creply" id="c{{.ID}}"><div class="chead"><span class="cauthor">{{.Author}}</span><span class="n">{{.When}}</span></div><div class="cbody">{{.Body}}</div></div>
+{{end}}{{if and $.LoggedIn (not .Resolved)}}      <div class="cact">
+        <details class="creplybox"><summary>回复</summary>
+          <form method="post" action="{{$.CommentURL}}">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="anchor" value="{{$th.Anchor}}">
+            <input type="hidden" name="quote" value="{{$th.Quote}}">
+            <input type="hidden" name="parent" value="{{.ID}}">
+            <textarea name="body" required placeholder="回一句"></textarea>
+            <button type="submit">发送</button>
+          </form>
+        </details>
+        <form method="post" action="{{$.PageURL}}/resolve">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
+          <input type="hidden" name="anchor" value="{{$th.Anchor}}">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <button type="submit">标记已解决</button>
+        </form>
+      </div>
+{{end}}    </div>
+{{end}}  </div>
+{{else}}  <p class="empty">这一页还没有批注。选中段落右侧的加号可以留一条。</p>
+{{end}}</section>
 <section class="blk box" id="backlinks">
   <h2>{{.BackTitle}}</h2>
   <ul>

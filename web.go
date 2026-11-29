@@ -45,7 +45,7 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
 		if r.URL.Path != "/login" && r.URL.Path != settingsThemePath &&
-			!isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) {
+			!isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) && !isWikiAction(r.URL.Path) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -126,6 +126,14 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if p, ok := wikiPath(r.URL.Path); ok {
+			if r.Method == http.MethodPost {
+				if strings.HasSuffix(r.URL.Path, wikiResolveSuffix) {
+					s.handleWikiCommentResolve(ctx, w, r, p)
+					return
+				}
+				s.handleWikiCommentPost(ctx, w, r, p)
+				return
+			}
 			s.handleWikiPage(ctx, w, r, p)
 			return
 		}
@@ -170,6 +178,10 @@ func webSessionRawID(path string) (int64, bool) {
 	}
 	return webSessionID(rest)
 }
+
+// webAuthed 标记本次请求已经通过 Web 鉴权，页面据此决定是否露出写入口。
+// 调用点都在 webAuthorized 之后，所以它等价于「这次请求能看页面」。
+func (s *Server) webAuthed() bool { return true }
 
 // pageCommon 是每个页面都有的字段：shell 的标题、搜索框、侧栏与页脚。
 type pageCommon struct {

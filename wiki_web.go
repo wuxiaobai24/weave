@@ -2,20 +2,50 @@ package weave
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 // wikiURLPrefix 是 wiki 页面在 Web 上的前缀。
 const wikiURLPrefix = "/wiki"
 
+// 页面上两个批注写入口的后缀：新增批注与标记已解决。
+const (
+	wikiCommentSuffix = "/comment"
+	wikiResolveSuffix = "/resolve"
+)
+
+// isWikiAction 判断 POST 是否打在这两个批注入口上。
+func isWikiAction(p string) bool {
+	return strings.HasPrefix(p, wikiURLPrefix+"/") &&
+		(strings.HasSuffix(p, wikiCommentSuffix) || strings.HasSuffix(p, wikiResolveSuffix))
+}
+
+// wikiPageOf 剥掉批注入口后缀，返回页面路径。
+func wikiPageOf(p string) string {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix} {
+		if strings.HasSuffix(p, suf) {
+			return strings.TrimSuffix(p, suf)
+		}
+	}
+	return p
+}
+
 // wikiPath 从 /wiki/{path} 里取出页面路径；不是 wiki 路径时返回 false。
+// 批注入口的地址剥掉后缀后仍返回页面路径。
 func wikiPath(p string) (string, bool) {
 	if p != wikiURLPrefix && !strings.HasPrefix(p, wikiURLPrefix+"/") {
 		return "", false
+	}
+	if isWikiAction(p) {
+		p = wikiPageOf(p)
 	}
 	rest := strings.TrimPrefix(p, wikiURLPrefix)
 	rest = strings.TrimPrefix(rest, "/")
@@ -115,7 +145,141 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 		}
 		v.Sources = append(v.Sources, sv)
 	}
+	s.WikiCommentsInto(&v, pg)
 	s.render(w, http.StatusOK, webTmplWikiPage, v)
+}
+
+// WikiCommentsInto 把页面批注填进视图：页尾线程区与块右侧的角标共用同一份数据。
+func (s *Server) WikiCommentsInto(v *wikiDetailPage, pg Page) {
+	v.PageURL = wikiURLPrefix + "/" + pg.Path
+	v.CommentURL = v.PageURL + wikiCommentSuffix
+	v.LoggedIn = s.webAuthed()
+	list, err := s.wikiComments().List(pg.Path, false)
+	if err != nil {
+		s.logf("wiki: 取批注失败: %v", err)
+		return
+	}
+	// 页面当前这批锚点：不在其中的批注说明段落被改过，页尾照常展示 quote 兜底。
+	live := map[string]bool{}
+	for _, b := range wikiBlocks(wikiSourceOf(pg.Body, pg.Title)) {
+		live[b.Anchor] = true
+	}
+	v.Comments = buildCommentViews(list, pg.Path)
+	for i := range v.Comments {
+		v.Comments[i].Orphan = !live[v.Comments[i].Anchor]
+	}
+	v.CommentOpen = len(list)
+	marks := map[string]int{}
+	for _, th := range v.Comments {
+		if th.Open > 0 && live[th.Anchor] {
+			marks[th.Anchor] = th.Open
+		}
+	}
+	v.Marks = marks
+	if b, err := json.Marshal(marks); err == nil {
+		v.MarksJSON = template.JS(b)
+	}
+}
+
+// buildCommentViews 把线程转成模板视图：角标数字、锚点短形态与格式化时间。
+func buildCommentViews(list []WikiComment, path string) []wikiThreadView {
+	threads := ThreadsOf(list)
+	out := make([]wikiThreadView, 0, len(threads))
+	for _, th := range threads {
+		tv := wikiThreadView{Anchor: th.Anchor, Short: shortAnchor(th.Anchor),
+			Quote: th.Quote, Open: th.Open, Path: path}
+		for _, c := range th.Comments {
+			cv := commentViewOfWiki(c)
+			for _, r := range th.Replies[c.ID] {
+				cv.Replies = append(cv.Replies, commentViewOfWiki(r))
+			}
+			tv.Items = append(tv.Items, cv)
+		}
+		out = append(out, tv)
+	}
+	return out
+}
+
+// commentViewOfWiki 把一条批注转成模板用的形状。
+func commentViewOfWiki(c WikiComment) wikiCommentView {
+	return wikiCommentView{ID: c.ID, Body: c.Body, Author: c.Author,
+		When: formatCommentTime(c.CreatedAt), Resolved: c.Resolved(), ParentID: c.ParentID,
+		Quote: c.Quote}
+}
+
+// handleWikiCommentPost 收页面上或 CLI 提交的批注，写库后 302 回原页面并锚到 #c<id>。
+func (s *Server) handleWikiCommentPost(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
+	wk := s.wiki()
+	pg, err := wk.Read(p)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusNotFound, "页面 "+p+" 不存在")
+		return
+	}
+	// serveWeb 里的 checkCSRF 已经 ParseForm 过，这里直接读 PostForm。
+	form := r.PostForm
+	anchor := strings.TrimSpace(form.Get("anchor"))
+	if anchor == "" {
+		s.renderError(ctx, w, http.StatusBadRequest, "缺少 anchor")
+		return
+	}
+	block, ok := findBlock(pg, anchor)
+	if !ok {
+		s.renderError(ctx, w, http.StatusBadRequest, "这个锚点在页面上不存在，请刷新页面重试")
+		return
+	}
+	c, err := s.wikiComments().Add(WikiComment{
+		Path: pg.Path, Anchor: block.Anchor, Quote: block.Quote,
+		Body: form.Get("body"), ParentID: parseID(form.Get("parent")),
+	})
+	if err != nil {
+		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
+		return
+	}
+	http.Redirect(w, r, wikiURLPrefix+"/"+pg.Path+"#c"+strconv.FormatInt(c.ID, 10), http.StatusFound)
+}
+
+// handleWikiCommentResolve 标记批注已解决，302 回原页面。
+func (s *Server) handleWikiCommentResolve(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
+	wk := s.wiki()
+	pg, err := wk.Read(p)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusNotFound, "页面 "+p+" 不存在")
+		return
+	}
+	id := parseID(r.PostFormValue("id"))
+	if err := s.wikiComments().Resolve(id); err != nil {
+		s.renderError(ctx, w, http.StatusNotFound, err.Error())
+		return
+	}
+	goTo := wikiURLPrefix + "/" + pg.Path
+	if anchor := strings.TrimSpace(r.PostFormValue("anchor")); anchor != "" {
+		goTo += "#a-" + anchor
+	}
+	http.Redirect(w, r, goTo, http.StatusFound)
+}
+
+// findBlock 按锚点在页面块里查一段，找不到返回 false。
+func findBlock(pg Page, anchor string) (WikiBlock, bool) {
+	for _, b := range wikiBlocks(wikiSourceOf(pg.Body, pg.Title)) {
+		if b.Anchor == anchor {
+			return b, true
+		}
+	}
+	return WikiBlock{}, false
+}
+
+// wikiComments 返回绑定当前库的批注 store。
+func (s *Server) wikiComments() *WikiCommentStore {
+	return &WikiCommentStore{DB: s.DB, Author: os.Getenv("WEAVE_AUTHOR"), Now: s.Now}
+}
+
+// parseID 把表单里的 id 解成 int64，空串与非法值都当 0。
+func parseID(v string) int64 {
+	n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 // wiki 返回绑定当前数据目录的 wiki 句柄。

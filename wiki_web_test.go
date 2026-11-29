@@ -211,7 +211,7 @@ func TestDropDuplicateH1(t *testing.T) {
 	if out := string(renderWikiTitle(body, "标题")); strings.Contains(out, "<h1") {
 		t.Fatalf("重复 h1 未去除: %q", out)
 	}
-	if out := string(renderWikiTitle(body, "别的标题")); !strings.Contains(out, "<h1>标题</h1>") {
+	if out := string(renderWikiTitle(body, "别的标题")); !strings.Contains(out, ">标题</h1>") {
 		t.Fatalf("标题不同的 h1 不该被去掉: %q", out)
 	}
 	fencedOnly := "```\n# 标题\n```\n\n正文\n"

@@ -9,13 +9,19 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
+	gmrenderer "github.com/yuin/goldmark/renderer"
 	mdhtml "github.com/yuin/goldmark/renderer/html"
+	"github.com/yuin/goldmark/util"
 )
 
-// markdown 是 wiki 正文的渲染器：GFM + 自定义 [[双向链接]] 行内解析。
+// markdown 是 wiki 正文的渲染器：GFM + 自定义 [[双向链接]] 行内解析，
+// 块级节点由 anchorRenderer 补上 data-a 锚点（见 wiki_anchor_render.go）。
 var markdown = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
 	goldmark.WithRendererOptions(mdhtml.WithUnsafe()),
+	goldmark.WithRendererOptions(
+		gmrenderer.WithNodeRenderers(util.Prioritized(&anchorRenderer{}, 400)),
+	),
 )
 
 var wikiTokenRe = regexp.MustCompile(`\[\[([^\[\]|\n]+)(?:\|([^\[\]\n]*))?\]\]`)
@@ -30,10 +36,7 @@ var wikiH1Re = regexp.MustCompile(`(?m)^#[ \t]+(.+?)[ \t]*$`)
 // renderWikiTitle 渲染正文，并消掉与页面标题重复的首个一级标题。
 // 页面顶部已经有大标题，正文再渲染一次会让同一行文字出现两遍。
 func renderWikiTitle(body, title string) template.HTML {
-	src := replaceWikiLinks(body)
-	if title != "" {
-		src = dropDuplicateH1(src, strings.TrimSpace(title))
-	}
+	src := wikiSourceOf(body, title)
 	var buf bytes.Buffer
 	if err := markdown.Convert([]byte(src), &buf); err != nil {
 		return template.HTML("<pre>" + html.EscapeString(body) + "</pre>")
@@ -171,6 +174,45 @@ type wikiDetailPage struct {
 	BackTitle string
 	Links     []wikiLinkView
 	Sources   []wikiSourceView
+
+	// PageURL 是页面自身的地址，批注的两个写入口由它拼出。
+	PageURL string
+	// CommentURL 是页面上的批注提交地址。
+	CommentURL string
+	// LoggedIn 为真时页面露出悬浮加号、回复与已解决入口；未登录只读。
+	LoggedIn bool
+	// Comments 是页尾「批注」区的线程。
+	Comments []wikiThreadView
+	// CommentOpen 是未解决的批注条数，页尾标题用它。
+	CommentOpen int
+	// Marks 是「锚点 → 未解决数」，渲染后由页面脚本给块贴角标。
+	Marks map[string]int
+	// MarksJSON 是 Marks 的 JSON 形态，直接写进 data-marks。
+	MarksJSON template.JS
+}
+
+// wikiThreadView 是页尾一条批注线程：同一段落下的顶层批注与它们的回复。
+type wikiThreadView struct {
+	Anchor string
+	Short  string
+	Quote  string
+	Path   string
+	Open   int
+	// Orphan 为真表示页面正文里已经没有这个锚点了，段落被改过，靠 quote 认人。
+	Orphan bool
+	Items  []wikiCommentView
+}
+
+// wikiCommentView 是页尾一条批注的展示形状。
+type wikiCommentView struct {
+	ID       int64
+	Body     string
+	Author   string
+	When     string
+	Quote    string
+	Resolved bool
+	ParentID int64
+	Replies  []wikiCommentView
 }
 
 type wikiLinkView struct {
