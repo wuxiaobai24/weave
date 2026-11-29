@@ -148,6 +148,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 				switch {
 				case strings.HasSuffix(r.URL.Path, wikiResolveSuffix):
 					s.handleWikiCommentResolve(ctx, w, r, p)
+				case strings.HasSuffix(r.URL.Path, wikiRenameSuffix):
+					s.handleWikiRename(ctx, w, r, p)
 				case strings.HasSuffix(r.URL.Path, wikiPublishSuffix):
 					s.handleWikiPublish(ctx, w, r, p)
 				case strings.HasSuffix(r.URL.Path, wikiDeleteSuffix):

@@ -11,13 +11,13 @@ import (
 	"github.com/wxb24/weave"
 )
 
-// cmdWiki 是 `weave wiki <read|write|patch|links|ls|rebuild|lint>` 的入口。
+// cmdWiki 是 `weave wiki <read|write|patch|rename|links|ls|rebuild|lint>` 的入口。
 func cmdWiki(args []string) error {
 	if subcommandHelp("wiki", args) {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild|lint|publish|comment|comments> ...")
+		return fmt.Errorf("用法: weave wiki <read|write|patch|rename|links|ls|rebuild|lint|publish|comment|comments> ...")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -27,6 +27,8 @@ func cmdWiki(args []string) error {
 		return wikiWrite(rest)
 	case "patch":
 		return wikiPatch(rest)
+	case "rename":
+		return wikiRename(rest)
 	case "links":
 		return wikiLinks(rest)
 	case "ls", "list":
@@ -227,6 +229,40 @@ func wikiPatch(args []string) error {
 		return err
 	}
 	reportWrite(res)
+	return nil
+}
+
+// wikiRename 把一页移到新路径，改掉全库指向它的链接，旧路径留跳转页。
+func wikiRename(args []string) error {
+	fs := newFlags("wiki rename")
+	noRedirect := fs.Bool("no-redirect", false, "旧路径不留跳转页")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	data := fs.String("data", "", "数据目录")
+	dbPath := fs.String("db", "", "库文件路径")
+	if err := fs.Parse(permute(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 2 {
+		return fmt.Errorf("用法: weave wiki rename <old-path> <new-path> [--no-redirect] [--json]")
+	}
+	w, closer, err := openWiki(dataFlag(*data), *dbPath)
+	if err != nil {
+		return err
+	}
+	defer closer()
+	res, err := w.Rename(fs.Arg(0), fs.Arg(1), weave.RenameOpts{NoRedirect: *noRedirect})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetEscapeHTML(false)
+		return enc.Encode(res)
+	}
+	fmt.Printf("renamed %s -> %s，改写 %d 处链接，%d 个页面受影响\n", res.Old, res.New, res.Links, res.Pages)
+	if res.Stub {
+		fmt.Printf("旧路径留了跳转页: %s\n", res.Old)
+	}
 	return nil
 }
 

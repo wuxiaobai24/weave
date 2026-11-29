@@ -15,6 +15,7 @@ const wikiEditSuffix = "/edit"
 const wikiEditMaxBody = 512 << 10
 
 // wikiEditPage 是编辑页视图：textarea 里放磁盘上的原始正文，隐藏字段带它的 hash。
+// Notice 非空时在表单上方显示一句错误，改名失败回显时用它。
 type wikiEditPage struct {
 	pageCommon
 	Path    string
@@ -25,6 +26,10 @@ type wikiEditPage struct {
 	Hash    string
 	PageURL string
 	EditURL string
+	// NewPath 是改名输入框的预填值，默认是当前路径。
+	NewPath string
+	// Notice 非空时在表单上方显示一句话，改名失败回显时用它。
+	Notice string
 }
 
 // wikiConflictPage 是 409 页视图：并排两栏给出两个版本，不做逐行 diff。
@@ -62,15 +67,9 @@ func (s *Server) handleWikiEditForm(ctx context.Context, w http.ResponseWriter, 
 	s.renderEditForm(ctx, w, r, pg, http.StatusOK)
 }
 
-// renderEditForm 输出编辑页。
+// renderEditForm 输出编辑页。改名的错误回显走 renderWikiEditPage。
 func (s *Server) renderEditForm(ctx context.Context, w http.ResponseWriter, r *http.Request, pg Page, status int) {
-	pageURL := wikiURLPrefix + "/" + pg.Path
-	s.render(w, status, webTmplWikiEdit, wikiEditPage{
-		pageCommon: s.common(ctx, r, "编辑 "+pg.Title),
-		Path:       pg.Path, Title: pg.Title, Status: pg.Status,
-		Draft: pg.Status == PageStatusDraft, Body: pg.Body, Hash: pg.Hash,
-		PageURL: pageURL, EditURL: pageURL + wikiEditSuffix,
-	})
+	s.renderWikiEditPage(ctx, w, r, pg, status, wikiEditPage{NewPath: pg.Path})
 }
 
 // handleWikiEditPost 收 POST /wiki/{path}/edit。

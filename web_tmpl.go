@@ -301,6 +301,11 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 }
 .editpage .ebar .back{color:var(--dim);font-size:12.5px}
 .editpage .ehint{color:var(--dim);font-size:12.5px;margin:0}
+.editpage .enotice{color:var(--warn);font-size:12.5px;margin:0}
+.editpage .ebar input[type=text]{
+  flex:1 1 260px;min-width:0;padding:5px 9px;border-radius:6px;border:1px solid var(--line);
+  background:var(--panel);color:inherit;font-family:var(--mono);font-size:12.5px;
+}
 /* 冲突页：两栏并排各自的正文，窄屏或手动切换时上下堆叠。 */
 .conflict{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
 .conflict.stack{grid-template-columns:minmax(0,1fr)}
@@ -911,6 +916,7 @@ const wikiEditTmpl = `{{define "body"}}
 <h1>编辑 {{.Title}}</h1>
 </div>
 <p class="ehint">{{.Path}} · <span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>保存后直接生效，冲突时会先把两个版本摆出来给你选。</p>
+{{with .Notice}}<p class="enotice">{{.}}</p>{{end}}
 <form method="post" action="{{.EditURL}}">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="hidden" name="base_hash" value="{{.Hash}}">
@@ -919,6 +925,14 @@ const wikiEditTmpl = `{{define "body"}}
     <button type="submit">保存</button>
     <a class="back" href="{{.PageURL}}">放弃并回到页面</a>
     <span class="n">base_hash {{.Hash}}</span>
+  </div>
+</form>
+<form method="post" action="{{.PageURL}}/rename">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="ebar">
+    <input type="text" name="new_path" value="{{.NewPath}}" spellcheck="false" aria-label="新路径">
+    <button type="submit" data-confirm="改名会改写全库指向这一页的链接，继续？">改名 / 移动</button>
+    <span class="n">旧路径默认留一个跳转页</span>
   </div>
 </form>
 </div>

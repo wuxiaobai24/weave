@@ -3,6 +3,7 @@ package weave
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -19,6 +20,7 @@ const wikiURLPrefix = "/wiki"
 const (
 	wikiCommentSuffix = "/comment"
 	wikiResolveSuffix = "/resolve"
+	wikiRenameSuffix  = "/rename"
 )
 
 // 收件箱的两个写入口后缀：发布与删除。
@@ -33,7 +35,7 @@ func isWikiAction(p string) bool {
 	if !strings.HasPrefix(p, wikiURLPrefix+"/") {
 		return false
 	}
-	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiRenameSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
 		if strings.HasSuffix(p, suf) {
 			return true
 		}
@@ -43,7 +45,7 @@ func isWikiAction(p string) bool {
 
 // wikiPageOf 剥掉写入口后缀，返回页面路径。
 func wikiPageOf(p string) string {
-	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiRenameSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
 		if strings.HasSuffix(p, suf) {
 			return strings.TrimSuffix(p, suf)
 		}
@@ -393,4 +395,45 @@ func (w *Wiki) pageIsDraft(p string) bool {
 	}
 	srcs, broken := w.classifySources(body)
 	return !verifiable(srcs, broken)
+}
+
+// handleWikiRename 收 POST /wiki/{path}/rename，CSRF 已由 serveWeb 校过。
+// 成功 302 到新页；参数不合法或目标已存在时按 400 回原页并给出原因。
+func (s *Server) handleWikiRename(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
+	res, err := s.wiki().Rename(p, r.PostFormValue("new_path"),
+		RenameOpts{NoRedirect: r.PostFormValue("no_redirect") == "1"})
+	if err == nil {
+		http.Redirect(w, r, wikiURLPrefix+"/"+res.New, http.StatusFound)
+		return
+	}
+	pg, rerr := s.wiki().Read(p)
+	if rerr != nil {
+		s.renderError(ctx, w, http.StatusBadRequest, "改名 "+p+" 失败: "+err.Error())
+		return
+	}
+	s.renderWikiEditPage(ctx, w, r, pg, http.StatusBadRequest, wikiEditPage{
+		Path: pg.Path, NewPath: r.PostFormValue("new_path"), Notice: "改名没有生效：" + renameReason(err),
+	})
+}
+
+// renderWikiEditPage 是编辑页的三个视图字段之外的统一渲染入口：
+// 正文、hash 与地址一直由这里填，调用方只给这次特有的字段。
+func (s *Server) renderWikiEditPage(ctx context.Context, w http.ResponseWriter, r *http.Request, pg Page, status int, v wikiEditPage) {
+	pageURL := wikiURLPrefix + "/" + pg.Path
+	v.pageCommon = s.common(ctx, r, "编辑 "+pg.Title)
+	v.Path, v.Title, v.Status = pg.Path, pg.Title, pg.Status
+	v.Draft, v.Body, v.Hash = pg.Status == PageStatusDraft, pg.Body, pg.Hash
+	v.PageURL, v.EditURL = pageURL, pageURL+wikiEditSuffix
+	s.render(w, status, webTmplWikiEdit, v)
+}
+
+// renameReason 把改名失败的原因翻成一句给人看的话。
+func renameReason(err error) string {
+	switch {
+	case errors.Is(err, ErrTargetExists):
+		return "目标路径上已经有页面，改名不会覆盖它。"
+	case errors.Is(err, ErrPageNotFound):
+		return "这一页已经不在了。"
+	}
+	return err.Error()
 }

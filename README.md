@@ -96,6 +96,7 @@ weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] 
                                                                    整页写入，带 --sources 与 --base-hash 冲突检测
 weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]
                                                                    按字面替换局部内容
+weave wiki rename <old-path> <new-path> [--no-redirect] [--json]    改名或移动页面，改写全库指向它的双向链接
 weave wiki links <path>                                            列出页面的出链、反链与断链
 weave wiki ls [--prefix topics/] [--json]                          列出全部页面
 weave wiki rebuild                                                 从 wiki 目录重建索引表
@@ -123,6 +124,9 @@ weave artifact put <file> [--title T] [--session <id>|last|none] [--hub-base url
 weave artifact ls [--session <id>] [--limit 50] [--json]           列出已上传的产物
 weave artifact show <id> [--json]                                  看一条产物的字段与磁盘位置
 weave artifact rm <id>                                             删掉一条产物与它的文件
+
+weave export --out <path.tar.gz> [--with-artifacts] [--json]        打一个可整包搬走的备份
+weave export --list                                                只列会打包什么、多大，不落盘
 ```
 
 `artifact put` 的 `--session` 有三个取值：显式会话 id / `last` / `none`。
@@ -229,6 +233,11 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 一旦落成 draft，再写同一页仍是 draft，只有 `--force-publish` 或补齐合法 sources 才能抬回 published。
 `weave wiki lint` 报告无来源页 / 断链页 / 孤儿页，`lint --fix` 把库里存着的无来源 `published` 降级为 draft。
 
+改名：`weave wiki rename <old> <new>` 用 `git mv` 移动文件，并把全库指向它的 `[[old]]` / `[[old|别名]]` /
+`[[old#anchor]]` 三种形态都换成新路径，围栏代码块与行内代码里的方括号是示例文本，原样保留。
+默认在旧路径留一个跳转页（`# 已移动到 [[new|标题]]`），旧链接因此不失效；`--no-redirect` 不留。
+目标路径已有页面时拒绝覆盖（400），`..` 与绝对路径按非法路径拒绝。页面状态跟着走，draft 移过去还是 draft。
+
 分区规则：页面里成对的 `<!-- weave:auto:start -->` / `<!-- weave:auto:end -->` 之间是 agent 可重写的区段。
 两侧都有标记时只替换标记之间的内容；没有标记的页面被 `--agent` 覆写会被拒（`human region protected`），
 必须显式 `--force`。`--agent` 的 `patch` 目标落在标记之外同样被拒。
@@ -279,6 +288,8 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 | `GET /search` | 搜索结果页，`q` 必填，服务端把命中词包成 `<mark>` |
 | `GET /wiki` | 页面树（按目录分组）+ 最近修改 |
 | `GET /wiki/{path}` | 渲染正文（goldmark + GFM），右侧反链、出链与 sources 列表 |
+| `GET /wiki/{path}/edit` | 编辑页：原样正文的 textarea + 改名 / 移动入口 |
+| `POST /wiki/{path}/rename` | 改名，表单 `new_path`；成功 302 到新页，撞名或非法路径按 400 回编辑页 |
 | `GET /reviews` | 评审列表与批注线程 |
 | `GET /inbox` | agent 发来的消息，按 note / action 分组 |
 | `GET /login` | token 表单，提交后写 `weave_token` cookie |
