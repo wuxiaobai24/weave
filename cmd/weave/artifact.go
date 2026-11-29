@@ -65,7 +65,7 @@ func hubBase(flagValue string) string {
 func artifactPut(args []string) error {
 	fs := newFlags("artifact put")
 	title := fs.String("title", "", "展示名，缺省用原文件名")
-	session := fs.String("session", "auto", "关联会话：<id> | auto（按环境推断，推断不出存 NULL）")
+	session := fs.String("session", "last", "关联会话：<id> | last（自动推断）| none（不关联）")
 	hub := fs.String("hub-base", "", "打印 URL 用的前缀，缺省 $WEAVE_BASE_URL 或 "+defaultHubBase)
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录")
@@ -74,7 +74,7 @@ func artifactPut(args []string) error {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("用法: weave artifact put <file> [--title T] [--session <id>|auto] [--json]")
+		return fmt.Errorf("用法: weave artifact put <file> [--title T] [--session <id>|last|none] [--json]")
 	}
 	st, _, closer, err := openArtifacts(*data, *dbPath)
 	if err != nil {

@@ -24,6 +24,8 @@ const (
 	artifactsDirName = "artifacts"
 	// artifactExtMax 是落盘后缀保留的最大字符数。
 	artifactExtMax = 8
+	// defaultHarness 是 --session last 推断 harness 时的缺省值。
+	defaultHarness = "pi"
 )
 
 // ErrArtifactNotFound 表示产物 id 不存在。
@@ -339,12 +341,20 @@ func (s *ArtifactStore) Remove(ctx context.Context, id int64) error {
 	return nil
 }
 
-// ArtifactSession 解析 --session 的取值。空串与 auto 都走环境推断，
-// 推断不出返回 0（存 NULL）且不报错；显式给了认不出的会话才报错。
+// ArtifactSession 解析 --session 的取值。显式 id / 原始文件片段照旧；
+// last 走「$WEAVE_SESSION_ID → 本机本 harness 最近会话」，两者都拿不到返回 0（存 NULL）且不报错；
+// none 显式不关联；空串与 auto 是早期写法，沿用环境变量推断。
+// 只有显式给了认不出的会话才报错。
 func ArtifactSession(ctx context.Context, db *sql.DB, ref string, getenv func(string) string) (int64, error) {
 	ref = strings.TrimSpace(ref)
-	if ref == "" || ref == "auto" {
+	switch ref {
+	case "last":
+		return artifactSessionLast(ctx, db, getenv), nil
+	case "", "auto":
 		return artifactSessionFromEnv(ctx, db, getenv), nil
+	case "none":
+		// 显式不关联：不做任何推断，直接存 NULL。
+		return 0, nil
 	}
 	if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
 		if id <= 0 {
@@ -359,6 +369,31 @@ func ArtifactSession(ctx context.Context, db *sql.DB, ref string, getenv func(st
 		return id, nil
 	}
 	return 0, fmt.Errorf("认不出会话 %q", ref)
+}
+
+// artifactSessionLast 是 --session last 的推断链：$WEAVE_SESSION_ID 里的数字直接用，
+// 否则取本机本 harness 最近活跃（按 coalesce(ended_at,started_at)）的会话，都没有则 0。
+func artifactSessionLast(ctx context.Context, db *sql.DB, getenv func(string) string) int64 {
+	sessionEnv, harnessEnv := "", ""
+	if getenv != nil {
+		sessionEnv = strings.TrimSpace(getenv("WEAVE_SESSION_ID"))
+		harnessEnv = strings.TrimSpace(getenv("WEAVE_HARNESS"))
+	}
+	if sessionEnv != "" {
+		if id, err := strconv.ParseInt(sessionEnv, 10, 64); err == nil && id > 0 {
+			return id
+		}
+		return 0
+	}
+	if harnessEnv == "" {
+		harnessEnv = defaultHarness
+	}
+	var id int64
+	if err := db.QueryRowContext(ctx, `SELECT id FROM sessions WHERE machine=? AND harness=?
+		ORDER BY COALESCE(ended_at,started_at) DESC LIMIT 1`, MachineID(), harnessEnv).Scan(&id); err != nil {
+		return 0
+	}
+	return id
 }
 
 // artifactSessionFromEnv 依次看 $WEAVE_SESSION、$PI_SESSION_FILE、$HC_SESSION，

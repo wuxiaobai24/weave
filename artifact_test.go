@@ -307,3 +307,110 @@ func TestArtifactWebIntegration(t *testing.T) {
 		t.Fatalf("/v1/artifacts = %+v", list)
 	}
 }
+
+// TestArtifactSessionLastFromEnv 校验 --session last 优先用 $WEAVE_SESSION_ID。
+func TestArtifactSessionLastFromEnv(t *testing.T) {
+	srv := artifactServer(t)
+	var want int64
+	if err := srv.DB.QueryRow(`SELECT id FROM sessions ORDER BY id LIMIT 1`).Scan(&want); err != nil {
+		t.Fatal(err)
+	}
+	env := func(k string) string {
+		if k == "WEAVE_SESSION_ID" {
+			return strconv.FormatInt(want, 10)
+		}
+		return ""
+	}
+	sid, err := ArtifactSession(context.Background(), srv.DB, "last", env)
+	if err != nil || sid != want {
+		t.Fatalf("last 按 $WEAVE_SESSION_ID = %d %v，期望 %d", sid, err, want)
+	}
+	// $WEAVE_SESSION_ID 不是正整数时不再往下猜，静默存 NULL。
+	bad := func(string) string { return "not-a-number" }
+	if sid, err := ArtifactSession(context.Background(), srv.DB, "last", bad); err != nil || sid != 0 {
+		t.Fatalf("last 遇到非法 $WEAVE_SESSION_ID = %d %v，期望 0 nil", sid, err)
+	}
+}
+
+// TestArtifactSessionLastNewest 校验 --session last 回落到本机本 harness 最近活跃的会话。
+func TestArtifactSessionLastNewest(t *testing.T) {
+	srv := artifactServer(t)
+	noEnv := func(string) string { return "" }
+	// 库里有两台机器、两个 harness；只有本机 + pi 的那条能命中。
+	var (
+		newest, other int64
+	)
+	if err := srv.DB.QueryRow(`SELECT id FROM sessions WHERE machine=? AND harness=? LIMIT 1`,
+		MachineID(), defaultHarness).Scan(&other); err != nil {
+		t.Fatalf("fixture 里没有本机 pi 会话: %v", err)
+	}
+	newest = other
+	// 再造一条更晚的、同机同 harness 的会话，确认取的是最近活跃的那条。
+	res, err := srv.DB.Exec(`INSERT INTO sessions(machine,harness,native_id,sid,title,started_at,ended_at,n_msg)
+		VALUES(?,?,?,?,?,?,?,0)`, MachineID(), defaultHarness, "newest", "test:machine:newest",
+		"最近的会话", "2030-01-01T00:00:00.000000Z", "2030-01-01T01:00:00.000000Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if newest, err = res.LastInsertId(); err != nil {
+		t.Fatal(err)
+	}
+	if sid, err := ArtifactSession(context.Background(), srv.DB, "last", noEnv); err != nil || sid != newest {
+		t.Fatalf("last 取最近会话 = %d %v，期望 %d", sid, err, newest)
+	}
+	// harness 换成库里没有的那个，就只能拿到 NULL。
+	otherHarness := func(k string) string {
+		if k == "WEAVE_HARNESS" {
+			return "no-such-harness"
+		}
+		return ""
+	}
+	if sid, err := ArtifactSession(context.Background(), srv.DB, "last", otherHarness); err != nil || sid != 0 {
+		t.Fatalf("last 遇到不存在的 harness = %d %v，期望 0 nil", sid, err)
+	}
+}
+
+// TestArtifactSessionLastEmpty 校验库里没有匹配会话时 --session last 不报错、sid 存 NULL。
+func TestArtifactSessionLastEmpty(t *testing.T) {
+	srv := artifactServer(t)
+	if _, err := srv.DB.Exec(`DELETE FROM sessions`); err != nil {
+		t.Fatal(err)
+	}
+	noEnv := func(string) string { return "" }
+	sid, err := ArtifactSession(context.Background(), srv.DB, "last", noEnv)
+	if err != nil {
+		t.Fatalf("last 在空库时不该报错: %v", err)
+	}
+	if sid != 0 {
+		t.Fatalf("last 在空库时应为 0，实际 %d", sid)
+	}
+	src := filepath.Join(t.TempDir(), "empty.html")
+	if err := os.WriteFile(src, []byte("<p>nobody</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, err := srv.artifacts().Put(context.Background(), src, "", sid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var null int
+	if err := srv.DB.QueryRow(`SELECT sid IS NULL FROM artifacts WHERE id=?`, a.ID).Scan(&null); err != nil {
+		t.Fatal(err)
+	}
+	if null != 1 {
+		t.Fatal("sid 应为 NULL")
+	}
+}
+
+// TestArtifactSessionNone 校验 --session none 不做任何推断，即使环境里有会话 id。
+func TestArtifactSessionNone(t *testing.T) {
+	srv := artifactServer(t)
+	env := func(k string) string {
+		if k == "WEAVE_SESSION_ID" {
+			return "1134"
+		}
+		return ""
+	}
+	if sid, err := ArtifactSession(context.Background(), srv.DB, "none", env); err != nil || sid != 0 {
+		t.Fatalf("none = %d %v，期望 0 nil", sid, err)
+	}
+}

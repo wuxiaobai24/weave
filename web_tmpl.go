@@ -173,6 +173,8 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
 .smeta{margin:0;color:var(--dim);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .slead{margin:8px 0 0;color:var(--dim);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sspan{margin:10px 0 0;color:var(--faint);font-size:11.5px;letter-spacing:.04em}
+.shint{margin:10px 0 0;color:var(--faint);font-size:11.5px}
+.shint code{color:var(--dim)}
 .tl{margin:8px 0 0;border-top:1px solid var(--line)}
 .tl-item{border-left:2px solid var(--dim);padding:8px 0 8px 12px;min-width:0}
 .tl-item.tl-user{border-left-color:var(--dim)}
@@ -675,6 +677,7 @@ const sessionTmpl = `{{define "body"}}
   <ul>
 {{range .}}    <li><a href="/a/{{.ID}}">📄 {{.Name}}</a> · {{.Size}} · {{with .Title}}{{.}} · {{end}}<a href="/a/{{.ID}}">打开</a> · <a href="/a/{{.ID}}?download=1">下载</a></li>
 {{end}}  </ul>
+  <p class="shint">挂新的产出物：<code>weave artifact put … --session {{$.S.ID}}</code></p>
 </section>
 {{end}}
 {{with .Summary}}<p class="slead">{{.}}</p>

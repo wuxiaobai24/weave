@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -102,5 +103,132 @@ func TestSendPrintsDBPath(t *testing.T) {
 	}
 	if _, err := os.Stat(used); err != nil {
 		t.Fatalf("库文件没落到 %q: %v", used, err)
+	}
+}
+
+// TestArtifactPutSessionLastDefault 校验产物默认就按 --session last 推断，
+// 库里有本机本 harness 会话时自动挂上，--session none 则不挂。
+func TestArtifactPutSessionLastDefault(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WEAVE_DATA", dir)
+	t.Setenv("WEAVE_DB", "")
+	db, err := weave.Open(weave.DbPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := db.Exec(`INSERT INTO sessions(machine,harness,native_id,sid,title,started_at,ended_at,n_msg)
+		VALUES(?,?,?,?,?,?,?,0)`, weave.MachineID(), "pi", "n1", "m:pi:n1", "最近会话",
+		"2031-01-01T00:00:00.000000Z", "2031-01-01T01:00:00.000000Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	src := filepath.Join(t.TempDir(), "auto.html")
+	if err := os.WriteFile(src, []byte("<p>auto</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := runCmdOutput(t, func() error { return artifactPut([]string{src, "--json"}) })
+	var got struct {
+		ID  int64 `json:"id"`
+		SID int64 `json:"sid"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("输出不是 JSON: %q %v", out, err)
+	}
+	if got.SID != want {
+		t.Fatalf("默认 --session last 的 sid = %d，期望 %d", got.SID, want)
+	}
+
+	src2 := filepath.Join(t.TempDir(), "none.html")
+	if err := os.WriteFile(src2, []byte("<p>none</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got = struct {
+		ID  int64 `json:"id"`
+		SID int64 `json:"sid"`
+	}{}
+	out = runCmdOutput(t, func() error {
+		return artifactPut([]string{src2, "--session", "none", "--json"})
+	})
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("输出不是 JSON: %q %v", out, err)
+	}
+	if got.SID != 0 {
+		t.Fatalf("--session none 的 sid = %d，期望 0", got.SID)
+	}
+}
+
+// TestArtifactPutSessionLastFromEnv 校验 $WEAVE_SESSION_ID 覆盖最近会话的推断。
+func TestArtifactPutSessionLastFromEnv(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("WEAVE_DATA", dir)
+	t.Setenv("WEAVE_DB", "")
+	db, err := weave.Open(weave.DbPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := db.Exec(`INSERT INTO sessions(machine,harness,native_id,sid,title,started_at,ended_at,n_msg)
+		VALUES(?,?,?,?,?,?,?,0)`, weave.MachineID(), "pi", "n1", "m:pi:n1", "别的会话",
+		"2020-01-01T00:00:00.000000Z", "2020-01-01T01:00:00.000000Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	t.Setenv("WEAVE_SESSION_ID", "1134")
+
+	src := filepath.Join(t.TempDir(), "env.html")
+	if err := os.WriteFile(src, []byte("<p>env</p>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := runCmdOutput(t, func() error { return artifactPut([]string{src, "--json"}) })
+	var got struct {
+		SID int64 `json:"sid"`
+	}
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("输出不是 JSON: %q %v", out, err)
+	}
+	if got.SID != 1134 {
+		t.Fatalf("$WEAVE_SESSION_ID 的 sid = %d，期望 1134（库里那条是 %d）", got.SID, other)
+	}
+}
+
+// TestServeLoadsUsersTable 校验 serve 启动时读 users.tsv；
+// 文件缺失时生成模板并退回单 token 模式。
+func TestServeLoadsUsersTable(t *testing.T) {
+	dir := t.TempDir()
+	users := []weave.User{{Token: "tok-hank-9f2a", Author: "hank"}}
+	if err := os.WriteFile(filepath.Join(dir, weave.UsersFileName),
+		[]byte(users[0].Token+"\t"+users[0].Author+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := weave.LoadUsers(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Author != "hank" {
+		t.Fatalf("读表 = %+v", got)
+	}
+
+	// 缺文件时启动流程先补模板，再走单 token 回退。
+	empty := t.TempDir()
+	t.Setenv("WEAVE_TOKEN", "legacy")
+	p, created, err := weave.EnsureUsersTemplate(empty)
+	if err != nil || !created {
+		t.Fatalf("补模板 = %v %v", created, err)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("模板没写出来: %v", err)
+	}
+	if list, err := weave.LoadUsers(empty); err != nil || len(list) != 0 {
+		t.Fatalf("模板应当解析出空表（退回单 token）: %+v %v", list, err)
 	}
 }
