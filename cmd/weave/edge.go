@@ -26,8 +26,12 @@ func cmdEdge(args []string) error {
 	listCmd := fs.String("list-cmd", "", "cmd 源：返回会话列表 JSON 的命令")
 	fetchCmd := fs.String("fetch-cmd", "", "cmd 源：返回某会话消息 JSON 的命令，支持 {sid} {offset} {limit}")
 	harness := fs.String("harness", "", "cmd 源：写进 session 的 harness 字段")
+	interval := fs.Duration("interval", 0, "常驻时的轮询间隔，缺省 fs 源 2s、cmd 源 60s")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *interval < 0 {
+		return fmt.Errorf("--interval 不能为负数，收到 %q", interval.String())
 	}
 	tok := *token
 	if tok == "" {
@@ -52,17 +56,19 @@ func cmdEdge(args []string) error {
 		if e.Home == "" {
 			e.Home = homeDir()
 		}
+		// 0 表示没给 --interval，由各源在 init 里按自己的缺省值补。
+		e.Interval = *interval
 		log.Info("edge 启动", "source", src, "hub", strings.TrimSpace(*hub), "machine", e.Machine, "home", e.Home)
 		if *once {
 			_, err := e.RunOnce(ctx)
 			return err
 		}
-		return e.Run(ctx)
+		return runEdgeLoop(ctx, log, func() error { return e.Run(ctx) })
 	case "cmd":
 		c := &weave.EdgeCmd{
 			Hub: *hub, Token: tok, Machine: *machine, Home: *home,
 			Harness: strings.TrimSpace(*harness), ListCmd: *listCmd, FetchCmd: *fetchCmd,
-			Log: log, Out: os.Stderr,
+			Log: log, Out: os.Stderr, Interval: *interval,
 		}
 		if c.Machine == "" {
 			c.Machine = hostnameOr("unknown")
@@ -70,16 +76,32 @@ func cmdEdge(args []string) error {
 		if c.Home == "" {
 			c.Home = homeDir()
 		}
+		runInterval := c.Interval
+		if runInterval <= 0 {
+			runInterval = weave.CmdScanInterval
+		}
 		log.Info("edge 启动", "source", src, "hub", strings.TrimSpace(*hub),
-			"machine", c.Machine, "harness", c.Harness, "home", c.Home, "once", *once)
+			"machine", c.Machine, "harness", c.Harness, "home", c.Home,
+			"interval", runInterval.String(), "once", *once)
 		if *once {
 			_, err := c.RunOnce(ctx)
 			return err
 		}
-		return c.Run(ctx)
+		return runEdgeLoop(ctx, log, func() error { return c.Run(ctx) })
 	default:
 		return fmt.Errorf("--source 只能是 fs 或 cmd，收到 %q", src)
 	}
+}
+
+// runEdgeLoop 跑常驻循环，收到 SIGTERM/SIGINT 时打一行说明后正常返回 0。
+// systemd stop 与 Ctrl-C 不该看起来像崩溃。
+func runEdgeLoop(ctx context.Context, log *slog.Logger, run func() error) error {
+	err := run()
+	if ctx.Err() != nil {
+		log.Info("收到信号，退出")
+		return nil
+	}
+	return err
 }
 
 func hostnameOr(def string) string {

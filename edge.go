@@ -21,6 +21,7 @@ import (
 
 // edge 的时序常量。扫描间隔与退避区间来自 t-03 契约。
 const (
+	// edgeScanInterval 是 fs 源的缺省扫描间隔：stat 很便宜，2 秒一轮够用。
 	edgeScanInterval = 2 * time.Second
 	edgeBackoffMin   = time.Second
 	edgeBackoffMax   = 60 * time.Second

@@ -225,8 +225,8 @@ func TestEdgeCmdOnceSecondRunNoNew(t *testing.T) {
 	if _, err := second.RunOnce(context.Background()); err != nil {
 		t.Fatalf("第二轮失败: %v", err)
 	}
-	if got, want := out.String(), "cmd 源：2 个会话，新增 0 事件\n"; got != want {
-		t.Fatalf("第二轮汇总 = %q，期望 %q", got, want)
+	if got, want := out.String(), ""; got != want {
+		t.Fatalf("第二轮无新增，不该打汇总行，实际 %q", got)
 	}
 	if after := len(cmdEventRows(t, srv)); after != before {
 		t.Fatalf("事件数从 %d 变成 %d", before, after)
@@ -444,8 +444,9 @@ func TestEdgeCmdSkipsOversizePayload(t *testing.T) {
 	if _, err := e.RunOnce(context.Background()); err != nil {
 		t.Fatalf("超大页不该让整轮失败: %v", err)
 	}
-	if got, want := out.String(), "cmd 源：1 个会话，新增 0 事件\n"; got != want {
-		t.Fatalf("汇总 = %q，期望 %q", got, want)
+	// 超大页被跳过 → 本轮 0 新增，节流规则下不打汇总行；跳过本身记 WARN。
+	if got := out.String(); got != "" {
+		t.Fatalf("0 新增不该打汇总行，实际 %q", got)
 	}
 	if !strings.Contains(logs.String(), "载荷过大") {
 		t.Fatalf("缺少跳过日志: %q", logs.String())

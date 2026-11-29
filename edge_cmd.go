@@ -20,6 +20,11 @@ import (
 
 // cmd 源的常量。超时与分页大小是运行参数，不随 harness 变化。
 const (
+	// CmdScanInterval 是 cmd 源缺省的轮询间隔。每轮都要起进程查一次 app 服务，
+	// 比 fs 源的 stat 贵三个数量级，所以缺省值比 edgeScanInterval 宽得多。
+	CmdScanInterval = 60 * time.Second
+	// cmdQuietRounds 是连续无新增时打一次心跳汇总的轮数。
+	cmdQuietRounds = 20
 	// cmdTimeout 是单条 --list-cmd / --fetch-cmd 的执行上限。
 	cmdTimeout = 5 * time.Minute
 	// cmdPageLimit 是 {limit} 的取值，也是「这一页是否取满」的判据。
@@ -123,6 +128,9 @@ type EdgeCmd struct {
 	statePath string
 	ingestURL string
 	state     map[string]*cmdSessionState
+	// quietRounds 是连续无新增的轮数：汇总行只在有新增时打，
+	// 另外每 cmdQuietRounds 轮打一次心跳，让人知道进程还活着。
+	quietRounds int
 }
 
 // init 补齐缺省值、算出采集地址、载入状态。
@@ -150,7 +158,7 @@ func (c *EdgeCmd) init() error {
 		c.Home = h
 	}
 	if c.Interval <= 0 {
-		c.Interval = edgeScanInterval
+		c.Interval = CmdScanInterval
 	}
 	if c.Log == nil {
 		c.Log = slog.New(slog.DiscardHandler)
@@ -227,7 +235,13 @@ func (c *EdgeCmd) runRound(ctx context.Context) (CmdRound, error) {
 			c.Log.Warn("跳过会话", "sid", s.SessionID, "err", err)
 		}
 	}
-	fmt.Fprintf(c.Out, "cmd 源：%d 个会话，新增 %d 事件\n", r.Sessions, r.Events)
+	if r.Events > 0 {
+		c.quietRounds = 0
+		fmt.Fprintf(c.Out, "cmd 源：%d 个会话，新增 %d 事件\n", r.Sessions, r.Events)
+	} else if c.quietRounds++; c.quietRounds%cmdQuietRounds == 0 {
+		fmt.Fprintf(c.Out, "cmd 源：%d 个会话，新增 0 事件（已连续 %d 轮无变化）\n",
+			r.Sessions, c.quietRounds)
+	}
 	return r, nil
 }
 
