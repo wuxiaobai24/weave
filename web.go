@@ -100,9 +100,15 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		s.handleWebTheme(ctx, w, r)
 	case r.URL.Path == "/reviews":
 		s.handleWebReviews(ctx, w, r)
+	case r.URL.Path == artifactsURLPrefix:
+		s.handleWebArtifacts(ctx, w, r)
 	case r.URL.Path == inboxURLPrefix || strings.HasPrefix(r.URL.Path, inboxURLPrefix+"/"):
 		s.handleWebInboxAny(ctx, w, r)
 	default:
+		if id, ok := artifactPath(r.URL.Path); ok {
+			s.handleArtifact(ctx, w, r, id)
+			return
+		}
 		if id, ok := webSessionID(r.URL.Path); ok {
 			s.handleWebSession(ctx, w, r, id)
 			return
@@ -198,6 +204,7 @@ var navPrefix = []struct {
 }{
 	{"时间线", "/", []string{"/"}},
 	{"会话", "/sessions", []string{"/sessions", "/s/"}},
+	{"产物", "/artifacts", []string{"/artifacts", "/a/"}},
 	{"review", "/reviews", []string{"/reviews", "/review/"}},
 	{"wiki", "/wiki", []string{"/wiki"}},
 	{"inbox", "/inbox", []string{"/inbox"}},
@@ -313,6 +320,17 @@ func dayRange(day time.Time) (string, string) {
 // timelineRow 是时间线里的一行卡片。
 type timelineRow struct {
 	cardView
+	// NAttach 是这个会话的产物数量，为 0 时不渲染标记。
+	NAttach int
+}
+
+// timelineSIDs 取时间线卡片的会话 id，供批量统计产物数量。
+func timelineSIDs(items []webTimelineRow) []int64 {
+	out := make([]int64, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.ID)
+	}
+	return out
 }
 
 // timelineGroup 是按天聚集的一组卡片。
@@ -372,14 +390,20 @@ func (s *Server) handleWebTimeline(ctx context.Context, w http.ResponseWriter, r
 	}
 	p.Switch = append(p.Switch, dayWindow{Label: fmt.Sprintf("%s · %d", windowLabel(0), counts[0]),
 		Href: "/?days=0", Active: days == 0})
-	p.Groups = groupTimeline(items, now)
+	attach, err := artifactCounts(ctx, s.DB, timelineSIDs(items))
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	p.Groups = groupTimeline(items, now, attach)
 	p.Empty = len(p.Groups) == 0
 	p.Truncated = len(items) >= webTimelineLimit
 	s.render(w, http.StatusOK, webTmplTimeline, p)
 }
 
 // groupTimeline 按本地日期把卡片聚起来，同一天内保持时间倒序。
-func groupTimeline(items []webTimelineRow, now time.Time) []timelineGroup {
+// counts 是会话 id → 产物数量，有产物的卡片在底部标一个 📎N。
+func groupTimeline(items []webTimelineRow, now time.Time, counts map[int64]int) []timelineGroup {
 	today := localMidnight(now)
 	var (
 		out    []timelineGroup
@@ -396,10 +420,10 @@ func groupTimeline(items []webTimelineRow, now time.Time) []timelineGroup {
 			out = append(out, timelineGroup{Label: label})
 			curKey = key
 		}
-		out[len(out)-1].Items = append(out[len(out)-1].Items, timelineRow{
-			newCard(it.ID, clock, it.Title, it.Machine, it.Harness, it.Model,
-				it.Started, it.Ended, it.NMsg),
-		})
+		row := timelineRow{cardView: newCard(it.ID, clock, it.Title, it.Machine, it.Harness,
+			it.Model, it.Started, it.Ended, it.NMsg)}
+		row.NAttach = counts[it.ID]
+		out[len(out)-1].Items = append(out[len(out)-1].Items, row)
 	}
 	return out
 }
@@ -579,6 +603,14 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 	}
 	if srcPath != "" {
 		p.SrcHref = "/s/" + strconv.FormatInt(id, 10) + "/raw"
+	}
+	arts, err := s.artifacts().List(ctx, id, 50)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, a := range arts {
+		p.Artifacts = append(p.Artifacts, newArtifactView(a))
 	}
 	p.Blocks = buildTranscript(evs)
 	oldest, newest := sp.MinSeq, sp.MaxSeq+1

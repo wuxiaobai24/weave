@@ -42,6 +42,8 @@ func main() {
 		err = cmdMsg(args)
 	case "skill":
 		err = cmdSkill(args)
+	case "artifact":
+		err = cmdArtifact(args)
 	case "-h", "--help", "help":
 		if len(args) > 0 {
 			if subcommandHelp("", args) {
@@ -65,7 +67,7 @@ func main() {
 // usage 打印全部子命令。正常查帮助写 stdout，用法错误写 stderr。
 func usage(w io.Writer) {
 	fmt.Fprint(w, "weave — 多机多 harness 的 agent 会话索引\n\n每个子命令下面一句话说明它做什么。\n\n")
-	for i, g := range []string{"", "wiki", "评审", "消息", "skill"} {
+	for i, g := range []string{"", "产物", "wiki", "评审", "消息", "skill"} {
 		if i > 0 {
 			fmt.Fprint(w, "\n")
 		}

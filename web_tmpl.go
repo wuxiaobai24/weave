@@ -252,6 +252,18 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 .blk ul{list-style:none;margin:0;padding:0}
 .blk li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
 .empty{color:var(--dim);padding:20px 12px;border:1px dashed var(--line);border-radius:8px}
+/* 产物列表：会话列表的紧凑版，右端固定打开与下载。 */
+.alist{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.arow{display:flex;flex-direction:column;gap:1px;padding:7px 10px 7px 11px;border-left:3px solid var(--accent);border-bottom:1px solid var(--line);min-width:0}
+.arow:hover{background:var(--panel)}
+.arow .a1,.arow .a2{display:flex;gap:10px;align-items:baseline;min-width:0}
+.arow .aname{color:var(--ink);font-weight:600;font-size:13.5px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arow .aname:hover{color:var(--accent)}
+.arow .a2{font-size:11.5px;color:var(--dim);overflow-wrap:anywhere}
+.arow .ameta{margin-left:auto;font-size:11.5px;color:var(--faint);white-space:nowrap}
+.arow .ainfo{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.arow .adl,.arow .aopen{white-space:nowrap}
+.arow .adl{color:var(--dim)}
 .unverified{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--line);border-radius:6px;color:var(--dim);font-size:13px}
 .rvlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .rvlist li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
@@ -491,7 +503,7 @@ const timelineTmpl = `{{define "body"}}
 {{range .Items}}    <div class="sess card{{.Bar}}">
       <div class="chead"><span class="ct">{{.T}}</span><span class="cname"><a href="/s/{{.ID}}">{{.Title}}</a></span><span class="cbadge">{{.Harness}} · {{.NMsg}} 条</span></div>
       <div class="cbody">{{.Body}}</div>
-      <div class="cfoot"><span class="cmeta">{{.Machine}} · {{with .Model}}{{.}}{{else}}—{{end}} · {{.Dur}}</span><a class="copen" href="/s/{{.ID}}">打开 →</a></div>
+      <div class="cfoot"><span class="cmeta">{{.Machine}} · {{with .Model}}{{.}}{{else}}—{{end}} · {{.Dur}}{{if .NAttach}} · 📎{{.NAttach}}{{end}}</span><a class="copen" href="/s/{{.ID}}">打开 →</a></div>
     </div>
 {{end}}  </div>
 </section>
@@ -542,6 +554,13 @@ const sessionTmpl = `{{define "body"}}
 {{with .SrcHref}}  <a class="sraw" href="{{.}}">打开原始文件 →</a>
 {{end}}  <p class="smeta">{{range $i, $m := .Meta}}{{if $i}} · {{end}}{{$m}}{{end}}</p>
 </header>
+{{with .Artifacts}}<section class="blk box" id="artifacts">
+  <h2>产出物 · {{len .}}</h2>
+  <ul>
+{{range .}}    <li><a href="/a/{{.ID}}">📄 {{.Name}}</a> · {{.Size}} · {{with .Title}}{{.}} · {{end}}<a href="/a/{{.ID}}">打开</a> · <a href="/a/{{.ID}}?download=1">下载</a></li>
+{{end}}  </ul>
+</section>
+{{end}}
 {{with .Summary}}<p class="slead">{{.}}</p>
 {{end}}<p class="sspan">{{.Span}}</p>
 {{if .Links.Older}}<p class="tl-older"><a href="{{.Links.Older}}" rel="prev">↑ 加载更早的 {{.Per}} 条</a></p>
@@ -843,6 +862,19 @@ const settingsTmpl = `{{define "body"}}
 <p class="muted">选择后立即生效，写入 cookie 保存 30 天。“自动”跟随系统的深色/浅色偏好。</p>
 {{end}}`
 
+// artifactsTmpl 是 /artifacts 的正文：全部产物的列表。
+const artifactsTmpl = `{{define "body"}}
+<h1>产物 <span class="n">共 {{.Total}} 个</span>{{with .Name}} <span class="n">{{.}}</span>{{end}}</h1>
+<p class="muted">agent 产出过的文件都收在这里。带脚本的 HTML / SVG 在沙箱里打开，拿不到登录态。</p>
+<ul class="alist">
+{{range .Rows}}  <li class="arow">
+    <div class="a1"><a class="aname" href="/a/{{.ID}}">📄 {{.Name}}</a><span class="ameta">{{.Mime}} · {{.Size}}</span></div>
+    <div class="a2"><span class="ainfo">{{with .Title}}{{.}} · {{end}}{{.When}}{{with .By}} · {{.}}{{end}}{{if .SID}} · <a href="/s/{{.SID}}">会话 #{{.SID}}</a>{{end}}</span><a class="adl" href="/a/{{.ID}}?download=1">下载</a><a class="aopen" href="/a/{{.ID}}">打开 →</a></div>
+  </li>
+{{else}}  <li class="empty">还没有产物。用 <code>weave artifact put ./report.html</code> 传一个。</li>
+{{end}}</ul>
+{{end}}`
+
 // errTmpl 是 404/500 页面的正文。
 const errTmpl = `{{define "body"}}
 <h1>{{.Title}}</h1>
@@ -882,6 +914,7 @@ var (
 	webTmplReviews   = mustTmpl(reviewsTmpl)
 	webTmplReview    = mustTmpl(reviewTmpl)
 	webTmplInbox     = mustTmpl(inboxTmpl)
+	webTmplArtifacts = mustTmpl(artifactsTmpl)
 	webTmplSettings  = mustTmpl(settingsTmpl)
 	webTmplLogin     = template.Must(template.New("login").Parse(loginTmpl))
 )
