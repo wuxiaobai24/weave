@@ -16,7 +16,7 @@ type cmdUsage struct{ group, name, use, desc string }
 var cmdUsages = []cmdUsage{
 	{name: "index", use: "weave index [--force] [--harness h[,...]] [--machine m[,...]]", desc: "扫描本机与归档目录的会话文件，增量解析入库"},
 	{name: "stats", use: "weave stats", desc: "各 harness 的会话数、事件数、字符数与时间跨度"},
-	{name: "search", use: `weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]`, desc: "全文检索，命中带 <id>:<seq> 与原始文件行号"},
+	{name: "search", use: `weave search "<query>" [--in all|sessions|wiki|artifacts] [--limit 20] [--machine m] [--harness h] [--kind k] [--json]`, desc: "全文检索，覆盖会话 / wiki / 产物，会话命中带 <id>:<seq> 与原始文件行号"},
 	{name: "show", use: "weave show <id>:<seq> [--radius 3]", desc: "按 <id>:<seq> 展开一条命中的上下文"},
 	{name: "serve", use: "weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]", desc: "起 HTTP API 与 Web UI，兼收 edge 上传"},
 	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]", desc: "把本机会话增量推给 hub"},

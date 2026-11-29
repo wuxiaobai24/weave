@@ -22,6 +22,8 @@ const (
 	webSessionsPerPage = 30
 	// webSearchPerPage 是搜索页每页命中数。
 	webSearchPerPage = 30
+	// webSearchExtrasLimit 是搜索页 wiki / 产物两段各自的上限。
+	webSearchExtrasLimit = 10
 	// webTimelineLimit 是时间线单次渲染的最大条目数。
 	webTimelineLimit = 300
 )
@@ -694,6 +696,7 @@ type hitView struct {
 }
 
 // searchPage 是搜索页面。
+// 会话段走分页；wiki 与产物只有个位数到几十条，一次全出，不受 offset 影响。
 type searchPage struct {
 	pageCommon
 	Hits      []hitView
@@ -705,6 +708,25 @@ type searchPage struct {
 	Prev      string
 	Next      string
 	Searched  bool
+	WikiHits  []wikiHitView
+	ArtHits   []artifactHitView
+}
+
+// wikiHitView 是搜索页的一条 wiki 命中。Anchor 非空时链接落到该段锚点。
+type wikiHitView struct {
+	Path    string
+	Title   string
+	Snippet template.HTML
+	Anchor  string
+}
+
+// artifactHitView 是搜索页的一条产物命中。
+type artifactHitView struct {
+	ID    int64
+	Name  string
+	Title string
+	Mime  string
+	Size  string
 }
 
 // handleWebSearch 渲染 `/search`：服务端高亮命中词。
@@ -749,9 +771,34 @@ func (s *Server) handleWebSearch(ctx context.Context, w http.ResponseWriter, r *
 			Snippet: highlight(Snippet(h.Text, q, 140), q), SrcPath: h.Path, Line: h.Line,
 		})
 	}
+	wikiHits, artHits := s.searchWikiAndArtifacts(ctx, q)
+	for _, h := range wikiHits {
+		v := wikiHitView{Path: h.Path, Title: h.Title, Snippet: highlight(h.Snippet, q), Anchor: h.Anchor}
+		if v.Title == "" {
+			v.Title = h.Path
+		}
+		p.WikiHits = append(p.WikiHits, v)
+	}
+	for _, a := range artHits {
+		p.ArtHits = append(p.ArtHits, artifactHitView{ID: a.ID, Name: a.Name, Title: a.Title,
+			Mime: a.Mime, Size: ArtifactSize(a.Size)})
+	}
 	p.Prev = pageHref("/search", r.URL.Query(), offset-webSearchPerPage, offset > 0)
 	p.Next = pageHref("/search", r.URL.Query(), offset+webSearchPerPage, offset+len(hits) < total)
 	s.render(w, http.StatusOK, webTmplSearch, p)
+}
+
+// searchWikiAndArtifacts 取本次搜索的 wiki 与产物命中；出错只丢弃该段，不影响会话段。
+func (s *Server) searchWikiAndArtifacts(ctx context.Context, q string) ([]WikiHit, []ArtifactHit) {
+	wikiHits, err := SearchWiki(s.wiki(), q, webSearchExtrasLimit)
+	if err != nil {
+		s.logf("search: wiki 段失败: %v", err)
+	}
+	artHits, err := SearchArtifacts(ctx, s.DB, q, webSearchExtrasLimit)
+	if err != nil {
+		s.logf("search: 产物段失败: %v", err)
+	}
+	return wikiHits, artHits
 }
 
 // highlight 按 rune 扫描原文，命中段与普通段各自 HTML 转义后再拼 <mark>。

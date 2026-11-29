@@ -65,8 +65,8 @@ SKILL.md 用 `//go:embed` 打进二进制，装的时候不需要仓库。
 ```
 weave index [--force] [--harness h[,...]] [--machine m[,...]]      扫描本机与归档目录的会话文件，增量解析入库
 weave stats                                                        各 harness 的会话数、事件数、字符数与时间跨度
-weave search "<query>" [--limit 20] [--machine m] [--harness h] [--kind k] [--json]
-                                                                   全文检索，命中带 <id>:<seq> 与原始文件行号
+weave search "<query>" [--in all|sessions|wiki|artifacts] [--limit 20] [--machine m] [--harness h] [--kind k] [--json]
+                                                                   全文检索，默认覆盖会话 / wiki / 产物三段
 weave show <id>:<seq> [--radius 3]                                 按 <id>:<seq> 展开一条命中的上下文
 weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]
                                                                    起 HTTP API 与 Web UI，兼收 edge 上传
@@ -139,6 +139,15 @@ weave skill install [--all] [--dir <path>] [--dry-run]             把内置的 
 `trigram` tokenizer 要求查询至少 3 个字符（按 rune 计），短于 3 个字符切不出 token。
 因此 `weave search` 对 >=3 字符的查询走 `events_fts MATCH`，对 1–2 个字符的查询退化为
 `events.text LIKE '%q%'`。中文子串（如 `请求超时`）走 FTS，短查询（如 `超时`）走 LIKE，两条路径都返回结果。
+
+检索还有两段不走 FTS：
+
+- **wiki**：页面只有个位数，`search_all.go` 的 `SearchWiki` 用 `strings.Contains`（大小写不敏感、中文直接子串）
+  扫一遍 `Wiki.List()` 与正文，命中时用 t-18 的锚点算法算出命中段落，Web 端直接链到 `#a<anchor>`。不建 FTS 表。
+- **产物**：`SearchArtifacts` 对 `artifacts.name` 与 `title` 走 SQL `LIKE`。
+
+`weave search` 默认 `--in all`，分三段输出（段标题 `会话 / wiki / 产物`，每段最多 10 条，空段不打印）；
+`--in sessions` 保持原有格式与行为。
 
 ## harness 目录
 

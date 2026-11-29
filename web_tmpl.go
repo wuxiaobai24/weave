@@ -709,14 +709,36 @@ const searchTmpl = `{{define "body"}}
   <button type="submit">搜索</button>
 </form>
 {{if .Searched}}{{if .Total}}<p class="muted">共 {{.Total}} 条命中</p>{{end}}{{end}}
+{{if .Hits}}<section class="grp">
+<h3>会话</h3>
 <ul class="hits">
 {{range .Hits}}  <li class="hit">
     <div class="h1l"><a class="ref" href="/s/{{.ID}}">{{.Ref}}</a><span class="hit-title">{{.Title}}</span><span class="hmeta">{{.TS}} · {{.Machine}} · {{.Harness}}</span></div>
     <div class="snip">{{.Snippet}}</div>
     <div class="hsrc">{{.SrcPath}}:{{.Line}}</div>
   </li>
-{{else}}  <li class="empty">{{if .Searched}}没有命中。{{else}}输入关键词开始搜索。{{end}}</li>
 {{end}}</ul>
+</section>{{end}}
+{{if .WikiHits}}<section class="grp">
+<h3>wiki</h3>
+<ul class="hits">
+{{range .WikiHits}}  <li class="hit">
+    <div class="h1l"><a class="ref" href="/wiki/{{.Path}}{{if .Anchor}}#a-{{.Anchor}}{{end}}">{{.Path}}</a><span class="hit-title">{{.Title}}</span></div>
+    <div class="snip">{{.Snippet}}</div>
+  </li>
+{{end}}</ul>
+</section>{{end}}
+{{if .ArtHits}}<section class="grp">
+<h3>产物</h3>
+<ul class="hits">
+{{range .ArtHits}}  <li class="hit">
+    <div class="h1l"><a class="ref" href="/a/{{.ID}}">{{.ID}}</a><a class="hit-title" href="/a/{{.ID}}">{{.Name}}</a><span class="hmeta">{{.Mime}} · {{.Size}}</span></div>
+{{with .Title}}    <div class="snip">{{.}}</div>
+{{end}}  </li>
+{{end}}</ul>
+</section>{{end}}
+{{if .Searched}}{{if not .Hits}}{{if not .WikiHits}}{{if not .ArtHits}}<p class="empty">没有命中。</p>{{end}}{{end}}{{end}}{{end}}
+{{if not .Searched}}<p class="empty">输入关键词开始搜索。</p>{{end}}
 <div class="pager">
 {{if .Prev}}  <a href="{{.Prev}}">← 上一页</a>{{else}}  <span class="muted">← 上一页</span>{{end}}
   <span class="muted">offset {{.Offset}}</span>

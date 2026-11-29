@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -142,34 +144,129 @@ func cmdStats(args []string) error {
 	return nil
 }
 
+// searchInModes 是 search --in 接受的范围名。
+var searchInModes = []string{"all", "sessions", "wiki", "artifacts"}
+
+// searchSectionLimit 是 --in all 时每段最多打印的条数。
+const searchSectionLimit = 10
+
+// sessionSnippetWidth 是会话语义摘要的半径，与改动前的 CLI 一致。
+const sessionSnippetWidth = 110
+
 func cmdSearch(args []string) error {
 	fs := newFlags("search")
 	limit := fs.Int("limit", 20, "最多返回条数")
+	in := fs.String("in", "all", "检索范围: all|sessions|wiki|artifacts")
 	machine := fs.String("machine", "", "限定 machine")
 	harness := fs.String("harness", "", "限定 harness")
 	kind := fs.String("kind", "", "限定 kind")
-	asJSON := fs.Bool("json", false, "输出 JSON 数组")
+	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
+	if !stringIn(*in, searchInModes) {
+		return fmt.Errorf("--in 只能是 %s，收到 %q", strings.Join(searchInModes, "|"), *in)
+	}
 	q := strings.Join(fs.Args(), " ")
 	if strings.TrimSpace(q) == "" {
-		return fmt.Errorf(`用法: weave search "<query>"`)
+		return fmt.Errorf(`用法: weave search "<query>" [--in all|sessions|wiki|artifacts]`)
 	}
-	dbPath := weave.DbPath(dataFlag(*data))
+	dir := dataFlag(*data)
+	dbPath := weave.DbPath(dir)
 	db, err := weave.Open(dbPath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
+	// --in sessions 是改动前的行为，一条路径都不多走，输出逐字节保持一致。
+	if *in == "sessions" {
+		return searchSessions(db, dbPath, q, *limit, *machine, *harness, *kind, *asJSON)
+	}
+	sessLimit := *limit
+	if *in == "all" {
+		sessLimit = searchSectionLimit
+	}
+	var sess []weave.Hit
+	if *in == "all" || *in == "sessions" {
+		if sess, err = weave.Search(db, weave.SearchOpts{Query: q, Limit: sessLimit,
+			Machine: *machine, Harness: *harness, Kind: *kind}); err != nil {
+			return err
+		}
+	}
+	var wikiHits []weave.WikiHit
+	if *in == "all" || *in == "wiki" {
+		if wikiHits, err = weave.SearchWiki(&weave.Wiki{Dir: weave.WikiDir(dir), DB: db}, q, sessLimit); err != nil {
+			return err
+		}
+	}
+	var artHits []weave.ArtifactHit
+	if *in == "all" || *in == "artifacts" {
+		if artHits, err = weave.SearchArtifacts(context.Background(), db, q, sessLimit); err != nil {
+			return err
+		}
+	}
+	if *asJSON {
+		out := map[string]any{}
+		if sess != nil {
+			out["sessions"] = sess
+		}
+		if wikiHits != nil {
+			out["wiki"] = wikiHits
+		}
+		if artHits != nil {
+			out["artifacts"] = artHits
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetEscapeHTML(false)
+		return enc.Encode(out)
+	}
+	if *in == "wiki" {
+		printWikiHits(wikiHits)
+		return nil
+	}
+	if *in == "artifacts" {
+		printArtifactHits(artHits)
+		return nil
+	}
+	// --in all：分三段，空段不打印。
+	if len(sess) == 0 && len(wikiHits) == 0 && len(artHits) == 0 {
+		fmt.Println("no hits")
+		return nil
+	}
+	first := true
+	section := func(name string) {
+		if !first {
+			fmt.Println()
+		}
+		first = false
+		fmt.Println(name)
+	}
+	if len(sess) > 0 {
+		section("会话")
+		printSessionHits(sess, q, sessionSnippetWidth)
+	}
+	if len(wikiHits) > 0 {
+		section("wiki")
+		printWikiHits(wikiHits)
+	}
+	if len(artHits) > 0 {
+		section("产物")
+		printArtifactHits(artHits)
+	}
+	fmt.Printf("\n%d 条  (db=%s)\n", len(sess)+len(wikiHits)+len(artHits), dbPath)
+	return nil
+}
+
+// searchSessions 是 --in sessions 的完整行为，输出格式与改动前逐字节相同。
+func searchSessions(db *sql.DB, dbPath, q string, limit int, machine, harness, kind string, asJSON bool) error {
 	hits, err := weave.Search(db, weave.SearchOpts{
-		Query: q, Limit: *limit, Machine: *machine, Harness: *harness, Kind: *kind,
+		Query: q, Limit: limit, Machine: machine, Harness: harness, Kind: kind,
 	})
 	if err != nil {
 		return err
 	}
-	if *asJSON {
+	if asJSON {
 		if hits == nil {
 			hits = []weave.Hit{}
 		}
@@ -181,13 +278,50 @@ func cmdSearch(args []string) error {
 		fmt.Println("no hits")
 		return nil
 	}
+	printSessionHits(hits, q, sessionSnippetWidth)
+	fmt.Printf("\n%d hits  (db=%s)\n", len(hits), dbPath)
+	return nil
+}
+
+// printSessionHits 打印会话命中，每条两行：一行元信息、一行摘要。
+func printSessionHits(hits []weave.Hit, q string, snippetWidth int) {
 	for i, h := range hits {
 		fmt.Printf("[%d] id=%d:%d  machine=%s harness=%s  %s  %s/%s\n", i+1, h.SID, h.Seq,
 			h.Machine, h.Harness, weave.FormatTS(h.TS), h.Role, h.Kind)
-		fmt.Printf("    %s\n", weave.Snippet(h.Text, q, 110))
+		fmt.Printf("    %s\n", weave.Snippet(h.Text, q, snippetWidth))
 	}
-	fmt.Printf("\n%d hits  (db=%s)\n", len(hits), dbPath)
-	return nil
+}
+
+// printWikiHits 打印 wiki 命中：`wiki  <path>  <片段>`。
+func printWikiHits(hits []weave.WikiHit) {
+	if len(hits) == 0 {
+		fmt.Println("no hits")
+		return
+	}
+	for _, h := range hits {
+		fmt.Printf("wiki  %s  %s\n", h.Path, h.Snippet)
+	}
+}
+
+// printArtifactHits 打印产物命中：`artifact <id>  <name>  <mime> <size>`。
+func printArtifactHits(hits []weave.ArtifactHit) {
+	if len(hits) == 0 {
+		fmt.Println("no hits")
+		return
+	}
+	for _, a := range hits {
+		fmt.Printf("artifact %d  %s  %s %s\n", a.ID, a.Name, a.Mime, weave.ArtifactSize(a.Size))
+	}
+}
+
+// stringIn 报告 v 是否等于 list 里的某一项。
+func stringIn(v string, list []string) bool {
+	for _, s := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
 }
 
 func cmdShow(args []string) error {
