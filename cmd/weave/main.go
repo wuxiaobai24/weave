@@ -48,6 +48,8 @@ func main() {
 		err = cmdSkill(args)
 	case "artifact":
 		err = cmdArtifact(args)
+	case "export":
+		err = cmdExport(args)
 	case "-h", "--help", "help":
 		if len(args) > 0 {
 			if subcommandHelp("", args) {

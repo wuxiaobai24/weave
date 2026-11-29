@@ -170,6 +170,31 @@ echo 'WEAVE_WEBHOOK=https://example.com/my-bot-hook' >> ~/.weave/weave.env
 `weave.db` 里 `sessions.id` 是对外整数，内部键是 `sid=machine:harness:native_id`；
 `events` 的 `PRIMARY KEY(sid, seq)`，`line` 是原始 JSONL 行号，`show` 与 wiki 的 sources 都靠它回跳。
 
+## 备份与恢复
+
+`weave export` 打出一个自包含的 tar.gz，包内只有 `weave-backup/` 一个顶层目录：
+
+```
+weave-backup/
+  meta.json          {"at","version","sessions","events","wiki","artifacts"}
+  weave.db           用 SQLite 的 VACUUM INTO 做的一致性快照，WAL 里未合并的页面也在里面
+  wiki/              整个 wiki 目录，含 .git，页面历史一起带走
+  artifacts/         仅当 --with-artifacts；内容寻址的文件原样拷贝
+```
+
+库文件不走 `cp`：WAL 模式下直接拷可能拿到半截状态，`VACUUM INTO` 由 SQLite 保证是一份完整快照。
+包内全部是相对路径，文件内容流式拷贝，不整块读进内存；先写 `<out>.tmp` 再 rename，中途失败不会留下半个包。
+
+恢复不提供 `import` 子命令：解包、换目录、重启就是全部步骤。
+
+```bash
+tar xzf weave-backup.tar.gz
+mv weave-backup ~/.weave-new
+WEAVE_DATA=~/.weave-new weave serve --addr 127.0.0.1:18099
+```
+
+`weave export --list` 先算一遍清单：每项的文件数与字节数，以及 `meta.json` 会写下的四个计数。
+
 ## 边界
 
 - 不做远程执行：weave 只看会话文件，不会在别的机器上跑命令。
