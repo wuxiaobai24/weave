@@ -50,6 +50,9 @@ func main() {
 		err = cmdArtifact(args)
 	case "export":
 		err = cmdExport(args)
+	case "--version", "version":
+		fmt.Println("weave " + weave.Version)
+		return
 	case "-h", "--help", "help":
 		if len(args) > 0 {
 			if subcommandHelp("", args) {

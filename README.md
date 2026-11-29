@@ -33,7 +33,7 @@ go install github.com/wuxiaobai24/weave/cmd/weave@latest
 git clone https://github.com/wuxiaobai24/weave && cd weave && go build -o ~/.local/bin/weave ./cmd/weave
 ```
 
-需要 Go 1.23+。纯 Go，无 cgo，无外部依赖（SQLite 用 `modernc.org/sqlite`）。
+需要 Go 1.27+。纯 Go，无 cgo，无外部依赖（SQLite 用 `modernc.org/sqlite`）。
 
 ### 2. 起
 
@@ -51,7 +51,8 @@ weave stats          # 看收了多少
 weave search "超时"   # 搜一下
 ```
 
-支持的 harness：`pi` / `omp` / `hermes` / `codex` / `claude` / `minis`（任意 JSONL 格式可加 adapter）。
+`weave index` 扫的目录：`pi` / `omp` / `hermes` / `codex` / `claude`（任意 JSONL 格式可加 adapter）。
+没有会话文件的机器用下面的命令源，`--harness` 写什么名字它就入哪个 harness（例子里用 `minis`）。
 
 ### 4. 常驻
 
