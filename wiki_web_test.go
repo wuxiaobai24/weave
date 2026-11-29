@@ -435,7 +435,7 @@ func TestWikiDeletePost(t *testing.T) {
 		t.Fatalf("无令牌 = %d，期望 403", code)
 	}
 	code, hdr, _ := postRaw(t, srv, target, withCSRFValues(srv, nil), "")
-	if code != http.StatusFound || !strings.HasPrefix(hdr.Get("Location"), "/wiki?status=draft") {
+	if code != http.StatusFound || hdr.Get("Location") != "/wiki" {
 		t.Fatalf("删除 = %d %q", code, hdr.Get("Location"))
 	}
 	if _, err := os.Stat(filepath.Join(WikiDir(data), "topics", "gone.md")); !os.IsNotExist(err) {

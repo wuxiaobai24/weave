@@ -107,6 +107,8 @@ type WriteOpts struct {
 	Agent    bool
 	Force    bool
 	Message  string
+	// Author 是 git commit 与 updated_by 的署名；空串按 Agent 取 weave:human / weave:agent。
+	Author string
 	// ForcePublish 允许无来源页面仍标 published。
 	ForcePublish bool
 	// Created 仅供内部 commit 生成 message，调用方不必填。
@@ -475,14 +477,14 @@ func (w *Wiki) Write(o WriteOpts) (WriteResult, error) {
 		res.Status = pageStatus(o.Status, srcs, brokenSrc, o.ForcePublish)
 		res.Links = w.linkCount(np)
 		if res.Status == PageStatusDraft && w.storedStatus(np) == PageStatusPublished {
-			if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status}); err != nil {
+			if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status, Author: o.Author}); err != nil {
 				return res, err
 			}
 		}
 		res.Warn, res.Hint = sourceNotes(res.Status, o.ForcePublish)
 		return res, nil
 	}
-	if err := w.commit(np, body, WriteOpts{Message: o.Message, Agent: o.Agent, Created: !exists}); err != nil {
+	if err := w.commit(np, body, WriteOpts{Message: o.Message, Agent: o.Agent, Author: o.Author, Created: !exists}); err != nil {
 		return res, err
 	}
 	res.Created = !exists
@@ -491,7 +493,7 @@ func (w *Wiki) Write(o WriteOpts) (WriteResult, error) {
 	srcs, brokenSrc := w.classifySources(body)
 	res.Sources = srcs
 	res.Status = pageStatus(o.Status, srcs, brokenSrc, o.ForcePublish)
-	if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status}); err != nil {
+	if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status, Author: o.Author}); err != nil {
 		return res, err
 	}
 	res.Links = w.linkCount(np)
@@ -673,11 +675,8 @@ func (w *Wiki) commit(p, body string, o WriteOpts) error {
 	if err := os.WriteFile(abs, []byte(body), 0o644); err != nil {
 		return err
 	}
-	author := wikiAuthorHuman
+	author := authorOf(o)
 	msg := o.Message
-	if o.Agent {
-		author = wikiAuthorAgent
-	}
 	if msg == "" {
 		verb := "write"
 		if o.Created {
@@ -768,6 +767,9 @@ func (w *Wiki) reindex(p, body string, srcs, brokenSrc []string, o WriteOpts) er
 }
 
 func authorOf(o WriteOpts) string {
+	if a := strings.TrimSpace(o.Author); a != "" {
+		return a
+	}
 	if o.Agent {
 		return wikiAuthorAgent
 	}

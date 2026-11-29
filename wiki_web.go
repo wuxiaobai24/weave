@@ -28,12 +28,13 @@ const (
 	wikiDeleteSuffix  = "/delete"
 )
 
-// isWikiAction 判断 POST 是否打在四个写入口上。
+// isWikiAction 判断 POST 是否打在写入口上。
+// 编辑入口的 GET 与 POST 同路径，后缀都算写入口，POST 由 wikiEditPath 单独认。
 func isWikiAction(p string) bool {
 	if !strings.HasPrefix(p, wikiURLPrefix+"/") {
 		return false
 	}
-	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix} {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
 		if strings.HasSuffix(p, suf) {
 			return true
 		}
@@ -43,12 +44,20 @@ func isWikiAction(p string) bool {
 
 // wikiPageOf 剥掉写入口后缀，返回页面路径。
 func wikiPageOf(p string) string {
-	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix} {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
 		if strings.HasSuffix(p, suf) {
 			return strings.TrimSuffix(p, suf)
 		}
 	}
 	return p
+}
+
+// wikiEditPath 从 /wiki/{path}/edit 里取出页面路径，编辑页的 GET 与 POST 共用它。
+func wikiEditPath(p string) (string, bool) {
+	if !strings.HasPrefix(p, wikiURLPrefix+"/") || !strings.HasSuffix(p, wikiEditSuffix) {
+		return "", false
+	}
+	return wikiPath(strings.TrimSuffix(p, wikiEditSuffix))
 }
 
 // wikiInboxPath 从 /wiki/{path}/{publish|delete} 里取出页面路径。
@@ -168,13 +177,13 @@ func (s *Server) handleWikiPublish(ctx context.Context, w http.ResponseWriter, r
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
-// handleWikiDelete 删掉一页：文件、git commit 与索引一起清，302 回待确认列表。
+// handleWikiDelete 删掉一页：文件、git commit 与索引一起清，302 回 wiki 列表。
 func (s *Server) handleWikiDelete(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
 	if err := s.wiki().Delete(p); err != nil {
 		s.renderError(ctx, w, http.StatusNotFound, "删除 "+p+" 失败: "+err.Error())
 		return
 	}
-	http.Redirect(w, r, wikiURLPrefix+"?status="+PageStatusDraft, http.StatusFound)
+	http.Redirect(w, r, wikiURLPrefix, http.StatusFound)
 }
 
 // handleWikiPage 渲染 `/wiki/{path}`：正文 + 右侧反链 + sources 列表。

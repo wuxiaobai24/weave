@@ -273,6 +273,50 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 .wiki .side .box{margin:0}
 .wiki .side ul{list-style:none;margin:0;padding:0}
 .wiki .side li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
+/* 页面右上角的编辑 / 发布 / 删除入口，与标题同排。 */
+.whead{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin:0 0 10px}
+.whead h1{margin:0}
+.pacts{display:flex;gap:12px;align-items:baseline;font-size:12px}
+.pacts a,.pacts button,.pacts .hist{color:var(--accent);text-decoration:none;white-space:nowrap}
+.pacts .hist{float:none;font-size:12px;font-weight:400}
+.pacts a:hover,.pacts button:hover{text-decoration:underline}
+.pacts button{padding:0;border:0;background:none;font:inherit;cursor:pointer}
+.pacts button.del:hover{color:var(--bad)}
+/* 编辑页：一整页高的等宽文本框。 */
+.editpage{display:flex;flex-direction:column;gap:10px;min-width:0}
+.editpage textarea{
+  width:100%;min-height:60vh;background:var(--panel);color:var(--ink);
+  border:1px solid var(--line);border-radius:8px;padding:12px 14px;
+  font-family:var(--mono);font-size:13.5px;line-height:1.65;resize:vertical;
+}
+.editpage .ebar{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.editpage .ebar button{
+  padding:5px 14px;border-radius:6px;border:1px solid var(--accent);
+  background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer;
+}
+.editpage .ebar .back{color:var(--dim);font-size:12.5px}
+.editpage .ehint{color:var(--dim);font-size:12.5px;margin:0}
+/* 冲突页：两栏并排各自的正文，窄屏或手动切换时上下堆叠。 */
+.conflict{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
+.conflict.stack{grid-template-columns:minmax(0,1fr)}
+.conflict .cside{min-width:0}
+.conflict .cside h2{float:none;margin:0 0 6px;font-size:12px;letter-spacing:.08em;color:var(--dim);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.conflict .cside .chash{font-family:var(--mono);font-size:11px;font-weight:400;letter-spacing:normal;color:var(--faint);overflow-wrap:anywhere}
+.conflict pre{
+  background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  padding:12px 14px;font-family:var(--mono);font-size:13px;line-height:1.6;
+  white-space:pre-wrap;overflow-wrap:anywhere;max-height:60vh;overflow-y:auto;margin:0;
+}
+.conflict .cside.mine pre{border-left:3px solid var(--warn)}
+.conflict .cside.theirs pre{border-left:3px solid var(--ok)}
+.cacts{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin:14px 0 0}
+.cacts form{margin:0}
+.cacts button{
+  padding:5px 14px;border-radius:6px;border:1px solid var(--line);
+  background:var(--panel2);color:var(--ink);font:inherit;cursor:pointer;font-size:13px;
+}
+.cacts button.force{border-color:var(--warn);color:var(--warn);font-weight:600}
+.cacts .back{color:var(--dim);font-size:12.5px}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:18px;align-items:start}
 .blk{margin-top:16px}
 .blk h2{margin:0 0 8px;color:var(--dim)}
@@ -414,7 +458,7 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
   .shead .sraw{font-size:11.5px}
   .hit .hmeta{font-size:10.5px}
   .tl-item{padding:6px 0 6px 10px}
-  .wrap,.wiki{grid-template-columns:minmax(0,1fr)}
+  .wrap,.wiki,.conflict{grid-template-columns:minmax(0,1fr)}
   aside{display:none}
   .wiki .side{display:none}
   .top{padding:8px 12px;gap:8px}
@@ -726,7 +770,10 @@ Array.prototype.forEach.call(document.querySelectorAll('[data-confirm]'),functio
 const wikiPageTmpl = `{{define "body"}}
 <div class="wiki"{{if .LoggedIn}} data-comment-url="{{.CommentURL}}" data-csrf="{{.CSRF}}" data-marks="{{.MarksJSON}}"{{end}}>
 <div>
-<h1>{{.Title}}{{with .HistoryURL}}<a class="hist" href="{{.}}">历史 →</a>{{end}}</h1>
+<div class="whead">
+<h1>{{.Title}}</h1>
+{{if .LoggedIn}}<div class="pacts"><a href="{{.PageURL}}/edit">编辑</a>{{if .Draft}}<form method="post" action="{{.PageURL}}/publish" data-confirm="发布后这一页会从待确认列表里消失，继续？"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">发布</button></form>{{end}}<form method="post" action="{{.PageURL}}/delete" data-confirm="删除后文件与内容会从 wiki 仓库里移除，继续？"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="del">删除</button></form>{{with .HistoryURL}}<a class="hist" href="{{.}}">历史 →</a>{{end}}</div>{{else}}{{with .HistoryURL}}<div class="pacts"><a class="hist" href="{{.}}">历史 →</a></div>{{end}}{{end}}
+</div>
 <p class="muted"><span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
 {{if .Draft}}<p class="unverified">此页未标注来源，结论未经对话验证。</p>{{end}}
 <article class="box md">{{.Body}}</article>
@@ -826,6 +873,60 @@ const wikiPageTmpl = `{{define "body"}}
   <section class="box"><h2>版本</h2>
   <ul><li class="n">hash {{.Hash}}</li></ul></section>
 </div>
+</div>
+{{end}}`
+
+// wikiEditTmpl 是 /wiki/{path}/edit 的正文：一块原样正文的 textarea + 隐藏的 base_hash。
+const wikiEditTmpl = `{{define "body"}}
+<div class="narrow editpage">
+<div class="whead">
+<h1>编辑 {{.Title}}</h1>
+</div>
+<p class="ehint">{{.Path}} · <span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>保存后直接生效，冲突时会先把两个版本摆出来给你选。</p>
+<form method="post" action="{{.EditURL}}">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <input type="hidden" name="base_hash" value="{{.Hash}}">
+  <textarea name="body" spellcheck="false" autofocus>{{.Body}}</textarea>
+  <div class="ebar">
+    <button type="submit">保存</button>
+    <a class="back" href="{{.PageURL}}">放弃并回到页面</a>
+    <span class="n">base_hash {{.Hash}}</span>
+  </div>
+</form>
+</div>
+{{end}}`
+
+// wikiConflictTmpl 是 409 页的正文：两栏各摆一版正文，下方覆盖或放弃。
+const wikiConflictTmpl = `{{define "body"}}
+<div class="narrow">
+<h1>这篇在你编辑期间被改过了</h1>
+<p class="muted">{{.Path}} 的磁盘内容已与打开编辑页时不同{{if .ChangedBy}}（最后一次由 {{.ChangedBy}} 修改）{{end}}。左右两栏各是一份完整正文，选一份留下。</p>
+<div class="conflict">
+  <div class="cside mine">
+    <h2>你的版本</h2>
+    <pre>{{.Mine}}</pre>
+  </div>
+  <div class="cside theirs">
+    <h2>当前磁盘版本<span class="chash">{{.CurrentHash}}</span></h2>
+    <pre>{{.Theirs}}</pre>
+  </div>
+</div>
+<div class="cacts">
+  <form method="post" action="{{.EditURL}}">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="force" value="1">
+    <textarea name="body" hidden>{{.Mine}}</textarea>
+    <button type="submit" class="force" data-confirm="覆盖会把磁盘上的当前版本整体替掉，继续？">用我的覆盖</button>
+  </form>
+  <a class="back" href="{{.PageURL}}">放弃，回到页面</a>
+  <a class="back" href="{{.EditURL}}">重新编辑（载入最新版本）</a>
+</div>
+<script>
+// 覆盖会整体替掉磁盘上的当前版本，提交前过一次确认。
+Array.prototype.forEach.call(document.querySelectorAll('[data-confirm]'),function(f){
+  f.addEventListener('submit',function(ev){if(!confirm(f.getAttribute('data-confirm'))){ev.preventDefault();}});
+});
+</script>
 </div>
 {{end}}`
 
@@ -1096,18 +1197,20 @@ func mustTmpl(body string) *template.Template {
 }
 
 var (
-	webTmplTimeline    = mustTmpl(timelineTmpl)
-	webTmplSessions    = mustTmpl(sessionsTmpl)
-	webTmplSession     = mustTmpl(segTmpl + sessionTmpl)
-	webTmplSearch      = mustTmpl(searchTmpl)
-	webTmplError       = mustTmpl(errTmpl)
-	webTmplWikiIndex   = mustTmpl(wikiIndexTmpl)
-	webTmplWikiPage    = mustTmpl(wikiPageTmpl)
-	webTmplWikiHistory = mustTmpl(segTmpl + wikiHistoryTmpl)
-	webTmplReviews     = mustTmpl(reviewsTmpl)
-	webTmplReview      = mustTmpl(reviewTmpl)
-	webTmplInbox       = mustTmpl(inboxTmpl)
-	webTmplArtifacts   = mustTmpl(artifactsTmpl)
-	webTmplSettings    = mustTmpl(settingsTmpl)
-	webTmplLogin       = template.Must(template.New("login").Parse(loginTmpl))
+	webTmplTimeline     = mustTmpl(timelineTmpl)
+	webTmplSessions     = mustTmpl(sessionsTmpl)
+	webTmplSession      = mustTmpl(segTmpl + sessionTmpl)
+	webTmplSearch       = mustTmpl(searchTmpl)
+	webTmplError        = mustTmpl(errTmpl)
+	webTmplWikiIndex    = mustTmpl(wikiIndexTmpl)
+	webTmplWikiPage     = mustTmpl(wikiPageTmpl)
+	webTmplWikiEdit     = mustTmpl(wikiEditTmpl)
+	webTmplWikiConflict = mustTmpl(wikiConflictTmpl)
+	webTmplWikiHistory  = mustTmpl(segTmpl + wikiHistoryTmpl)
+	webTmplReviews      = mustTmpl(reviewsTmpl)
+	webTmplReview       = mustTmpl(reviewTmpl)
+	webTmplInbox        = mustTmpl(inboxTmpl)
+	webTmplArtifacts    = mustTmpl(artifactsTmpl)
+	webTmplSettings     = mustTmpl(settingsTmpl)
+	webTmplLogin        = template.Must(template.New("login").Parse(loginTmpl))
 )

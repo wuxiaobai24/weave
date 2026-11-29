@@ -129,6 +129,14 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 			s.handleWikiHistory(ctx, w, r, p)
 			return
 		}
+		if p, ok := wikiEditPath(r.URL.Path); ok {
+			if r.Method == http.MethodPost {
+				s.handleWikiEditPost(ctx, w, r, p)
+			} else {
+				s.handleWikiEditForm(ctx, w, r, p)
+			}
+			return
+		}
 		if p, ok := wikiPath(r.URL.Path); ok {
 			if r.Method == http.MethodPost {
 				switch {
