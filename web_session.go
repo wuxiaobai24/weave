@@ -117,6 +117,8 @@ type sessionDetailPage struct {
 	Span    string
 	Per     int
 	Links   sessionLinks
+	// Artifacts 是这个会话产出过的文件；为空时整个区块不渲染。
+	Artifacts []artifactView
 }
 
 // listTitle 是会话列表的标题：走 t-15 的票号改写，结果仍超长再截到 60 字。

@@ -85,6 +85,18 @@ CREATE TABLE IF NOT EXISTS messages(
   reply TEXT, replied_at TEXT,
   created_at TEXT, read_at TEXT);
 
+CREATE TABLE IF NOT EXISTS artifacts(
+  id         INTEGER PRIMARY KEY,
+  sid        INTEGER,
+  name       TEXT NOT NULL,
+  title      TEXT,
+  mime       TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  sha256     TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  created_by TEXT);
+
+CREATE INDEX IF NOT EXISTS idx_artifacts_sid ON artifacts(sid);
 CREATE INDEX IF NOT EXISTS idx_msg_unread ON messages(read_at, created_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(machine, harness);
 CREATE INDEX IF NOT EXISTS idx_sessions_path ON sessions(src_path);

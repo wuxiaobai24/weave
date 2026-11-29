@@ -21,6 +21,11 @@ var cmdUsages = []cmdUsage{
 	{name: "serve", use: "weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]", desc: "起 HTTP API 与 Web UI，兼收 edge 上传"},
 	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]", desc: "把本机会话增量推给 hub"},
 
+	{group: "产物", name: "artifact put", use: "weave artifact put <file> [--title T] [--session <id>|auto] [--hub-base url] [--json]", desc: "把一个文件复制进产物库，打印可访问的 URL"},
+	{group: "产物", name: "artifact ls", use: "weave artifact ls [--session <id>] [--limit 50] [--json]", desc: "列出已上传的产物"},
+	{group: "产物", name: "artifact show", use: "weave artifact show <id> [--json]", desc: "看一条产物的字段与磁盘位置"},
+	{group: "产物", name: "artifact rm", use: "weave artifact rm <id>", desc: "删掉一条产物与它的文件"},
+
 	{group: "wiki", name: "wiki read", use: "weave wiki read <path> [--section <h2>] [--json]", desc: "读一个页面，可只取某个二级标题下的小节"},
 	{group: "wiki", name: "wiki write", use: "weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--force-publish] [--agent]", desc: "整页写入，带 --sources 与 --base-hash 冲突检测"},
 	{group: "wiki", name: "wiki patch", use: `weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]`, desc: "按字面替换局部内容"},
@@ -45,10 +50,10 @@ var cmdUsages = []cmdUsage{
 }
 
 // groupTitles 是 usage 里各分组的标题。
-var groupTitles = map[string]string{"": "会话索引", "wiki": "wiki", "评审": "评审", "消息": "消息", "skill": "skill"}
+var groupTitles = map[string]string{"": "会话索引", "产物": "产物", "wiki": "wiki", "评审": "评审", "消息": "消息", "skill": "skill"}
 
 // groupCmds 是各组在命令行里的前缀，用于拼「选项用 X <子命令> --help 查」。
-var groupCmds = map[string]string{"": "weave", "wiki": "weave wiki", "评审": "weave review", "消息": "weave msg", "skill": "weave skill"}
+var groupCmds = map[string]string{"": "weave", "产物": "weave artifact", "wiki": "weave wiki", "评审": "weave review", "消息": "weave msg", "skill": "weave skill"}
 
 // lookupUsage 按子命令名查用法行；找不到时返回空。
 func lookupUsage(name string) (cmdUsage, bool) {
