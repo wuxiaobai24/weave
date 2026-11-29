@@ -208,7 +208,8 @@ func TestWebAuth(t *testing.T) {
 	}
 	// 登录表单：错 token 401，对的写 cookie 并 303。
 	post := func(tok, next string) (int, http.Header) {
-		form := url.Values{"token": {tok}, "next": {next}}
+		// 登录表单在未登录时渲染，令牌用空串作 key 派生。
+		form := withCSRFKey(url.Values{"token": {tok}, "next": {next}}, "")
 		req := httptest.NewRequest("POST", "/login", strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rec := httptest.NewRecorder()
@@ -445,6 +446,7 @@ func TestWebThemeSettingsPage(t *testing.T) {
 		t.Fatal("默认主题不是 auto")
 	}
 	post := func(form url.Values) (int, http.Header, string) {
+		form = withCSRFValues(srv, form)
 		req := httptest.NewRequest("POST", settingsThemePath, strings.NewReader(form.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		rec := httptest.NewRecorder()

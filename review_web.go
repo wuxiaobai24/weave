@@ -13,7 +13,7 @@ import (
 // reviewURLPrefix 是评审视图的前缀。
 const reviewURLPrefix = "/review"
 
-// TODO(t-08): 表单没有 CSRF token；本机工具先不做，接入跨机写入前必须补。
+// 表单由 serveWeb 统一过 CSRF 校验，见 csrf.go。
 
 // reviewPath 解析 /review/{id}、/review/{id}/comment、/review/{id}/submit。
 func reviewPath(p string) (id, action string, ok bool) {

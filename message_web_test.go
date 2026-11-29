@@ -23,7 +23,7 @@ func inboxServer(t *testing.T) *Server {
 // postFormBody 发一个带表单体的 POST，同时返回响应体文本。
 func postFormBody(t *testing.T, srv *Server, target string, form url.Values) (int, http.Header, string) {
 	t.Helper()
-	req := httptest.NewRequest("POST", target, strings.NewReader(form.Encode()))
+	req := httptest.NewRequest("POST", target, strings.NewReader(withCSRFValues(srv, form).Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)

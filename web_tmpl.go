@@ -733,6 +733,7 @@ const reviewTmpl = `{{define "body"}}
           <span class="add" aria-label="在这一行加批注">+</span>
         </summary>
         <form class="cmtform" method="post" action="{{$.CommentURL}}">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}">
           <input type="hidden" name="path" value="{{.Path}}">
           <input type="hidden" name="line" value="{{.Line}}">
           <input type="hidden" name="side" value="{{.Side}}">
@@ -767,6 +768,7 @@ const reviewTmpl = `{{define "body"}}
 {{else}}<section class="box submitbox" id="submit">
   <h2 style="margin-top:0">提交 review</h2>
   <form method="post" action="{{.SubmitURL}}" class="submitbox">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
     <div class="vrow">
 {{range .Verdicts}}      <label><input type="radio" name="verdict" value="{{.Value}}"{{if eq .Value "comment"}} checked{{end}}> {{.Label}}</label>
 {{end}}    </div>
@@ -790,9 +792,9 @@ const inboxTmpl = `{{define "body"}}
 {{end}}{{if .RefSession}}    <div class="iref"><a href="/s/{{.RefSession}}">会话 #{{.RefSession}}</a></div>
 {{end}}    <div class="ifoot">
       <details class="reply"><summary>回复</summary>
-        <form method="post" action="/inbox/{{.ID}}/reply"><textarea name="reply" required placeholder="回一句"></textarea><button type="submit">发送</button></form>
+        <form method="post" action="/inbox/{{.ID}}/reply"><input type="hidden" name="csrf" value="{{$.CSRF}}"><textarea name="reply" required placeholder="回一句"></textarea><button type="submit">发送</button></form>
       </details>
-      <form method="post" action="/inbox/{{.ID}}/read"><button type="submit">已读</button></form>
+      <form method="post" action="/inbox/{{.ID}}/read"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">已读</button></form>
     </div>
   </li>
 {{end}}</ul>
@@ -807,9 +809,9 @@ const inboxTmpl = `{{define "body"}}
 {{end}}{{if .RefSession}}    <div class="iref"><a href="/s/{{.RefSession}}">会话 #{{.RefSession}}</a></div>
 {{end}}    <div class="ifoot">
       <details class="reply"><summary>回复</summary>
-        <form method="post" action="/inbox/{{.ID}}/reply"><textarea name="reply" required placeholder="回一句"></textarea><button type="submit">发送</button></form>
+        <form method="post" action="/inbox/{{.ID}}/reply"><input type="hidden" name="csrf" value="{{$.CSRF}}"><textarea name="reply" required placeholder="回一句"></textarea><button type="submit">发送</button></form>
       </details>
-      <form method="post" action="/inbox/{{.ID}}/read"><button type="submit">已读</button></form>
+      <form method="post" action="/inbox/{{.ID}}/read"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button type="submit">已读</button></form>
     </div>
   </li>
 {{end}}</ul>
@@ -840,6 +842,7 @@ const loginTmpl = `<!DOCTYPE html>
 <form class="login" method="post" action="/login">
   <h1>weave</h1>
   <p class="muted">输入 serve 的 token。</p>
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
   <input type="password" name="token" placeholder="token" autofocus aria-label="token">
   <input type="hidden" name="next" value="{{.Next}}">
   <button type="submit">进入</button>
@@ -854,6 +857,7 @@ const loginTmpl = `<!DOCTYPE html>
 const settingsTmpl = `{{define "body"}}
 <h1>主题</h1>
 <form class="themes" method="post" action="/settings/theme">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
 {{range .Options}}  <button type="submit" name="theme" value="{{.Name}}" data-theme-opt="{{.Name}}"{{if .Active}} class="on"{{end}}>
     <span class="tn"><b>{{.Label}}</b><span>{{.Meta}}</span></span>
     <span class="chips"><i style="background:{{.Bg}}"></i><i style="background:{{.Panel}}"></i><i style="background:{{.Accent}}"></i><i style="background:{{.Ink}}"></i></span>

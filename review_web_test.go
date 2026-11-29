@@ -37,8 +37,18 @@ func reviewWebServerOn(t *testing.T, st *ReviewStore) *Server {
 // postForm 发一次表单 POST，返回状态码与响应头。
 func postForm(t *testing.T, srv *Server, target string, form url.Values) (int, http.Header) {
 	t.Helper()
+	return postFormAs(t, srv, target, form, nil)
+}
+
+// postFormAs 同上，但允许给请求加 cookie 等前置状态。
+func postFormAs(t *testing.T, srv *Server, target string, form url.Values, mutate func(*http.Request)) (int, http.Header) {
+	t.Helper()
+	form = withCSRF(srv, form, mutate)
 	req := httptest.NewRequest("POST", target, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if mutate != nil {
+		mutate(req)
+	}
 	rec := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rec, req)
 	return rec.Code, rec.Header()

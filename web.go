@@ -49,6 +49,10 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		// 全部写入口过 CSRF：Origin 与派生令牌双保险，见 csrf.go。
+		if !s.checkCSRF(w, r) {
+			return
+		}
 	default:
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -181,6 +185,8 @@ type pageCommon struct {
 	Theme string
 	// CSS 是 baseCSS + 本次主题变量块，内联进 <style>。
 	CSS template.CSS
+	// CSRF 是本次渲染该注入表单的隐藏字段值。
+	CSRF string
 }
 
 // themeFields 按请求填好主题相关的两个字段。
@@ -233,7 +239,7 @@ func navFor(r *http.Request) []navItem {
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
 	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r),
-		Side: s.machines(ctx), Version: Version}
+		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r)}
 	c.Theme, c.CSS = themeFields(r)
 	if r != nil {
 		c.Query = r.URL.Query().Get("q")
@@ -728,7 +734,7 @@ type loginPage struct {
 
 // loginCommon 是登录页的公共字段：没有侧栏数据，只带上当前主题。
 func loginCommon(r *http.Request, totals string) pageCommon {
-	c := pageCommon{Title: "登录", Totals: totals}
+	c := pageCommon{Title: "登录", Totals: totals, CSRF: CSRFFor(r)}
 	c.Theme, c.CSS = themeFields(r)
 	return c
 }
