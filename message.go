@@ -155,6 +155,31 @@ func (s *MessageStore) Inbox() (action, note, read []Message, err error) {
 	return action, note, read, nil
 }
 
+// Count 数一遍满足筛选条件的消息条数（不分页）。
+func (s *MessageStore) Count(f MessageFilter) int {
+	where := []string{}
+	args := []any{}
+	if f.Kind != "" {
+		where = append(where, "kind=?")
+		args = append(args, f.Kind)
+	}
+	if f.Unread {
+		where = append(where, "read_at IS NULL")
+	}
+	q := `SELECT COUNT(*) FROM messages`
+	if len(where) > 0 {
+		q += " WHERE " + strings.Join(where, " AND ")
+	}
+	var n int
+	if err := s.DB.QueryRow(q, args...).Scan(&n); err != nil {
+		return 0
+	}
+	return n
+}
+
+// CountUnread 数一遍未读消息，导航角标与 /v1/messages 的 total 都用它。
+func (s *MessageStore) CountUnread() int { return s.Count(MessageFilter{Unread: true}) }
+
 // Read 标记一条消息已读；已读过的保留首次时间。
 func (s *MessageStore) Read(id int64) error {
 	res, err := s.DB.Exec(`UPDATE messages SET read_at=COALESCE(read_at, ?) WHERE id=?`,

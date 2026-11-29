@@ -229,12 +229,12 @@ func themeFields(r *http.Request) (string, template.CSS) {
 }
 
 // navItem 是顶栏的一个导航项，On 为真时高亮当前页。
-// Badge 是项后面的数字角标，0 时不渲染。
+// Badge 是项后面的数字角标，空串时不渲染。
 type navItem struct {
 	Label string
 	Href  string
 	On    bool
-	Badge int
+	Badge string
 }
 
 // navPrefix 按 URL 前缀依次匹配，决定顶栏哪一项高亮。
@@ -275,10 +275,10 @@ func navFor(r *http.Request) []navItem {
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
 	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r),
 		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts()}
+	// 两个数字角标都是实时查库：wiki 看待确认页，inbox 看未读消息。
+	badges := map[string]int{wikiURLPrefix: c.WikiDrafts, inboxURLPrefix: s.messages().CountUnread()}
 	for i := range c.Nav {
-		if c.Nav[i].Href == wikiURLPrefix {
-			c.Nav[i].Badge = c.WikiDrafts
-		}
+		c.Nav[i].Badge = badgeText(badges[c.Nav[i].Href])
 	}
 	c.Theme, c.CSS = themeFields(r)
 	if r != nil {
@@ -289,6 +289,17 @@ func (s *Server) common(ctx context.Context, r *http.Request, title string) page
 		c.Stats = fmt.Sprintf("%d 会话 · %s 事件", ss, fmtCount(ev))
 	}
 	return c
+}
+
+// badgeText 把角标数字渲染成文本：0 不显示，超过 99 收成 99+。
+func badgeText(n int) string {
+	switch {
+	case n <= 0:
+		return ""
+	case n > 99:
+		return "99+"
+	}
+	return strconv.Itoa(n)
 }
 
 // fmtCount 把大数字缩成 69.7k 这样的短形式，用于顶栏小字。
@@ -771,6 +782,8 @@ func (s *Server) handleWebSearch(ctx context.Context, w http.ResponseWriter, r *
 			Snippet: highlight(Snippet(h.Text, q, 140), q), SrcPath: h.Path, Line: h.Line,
 		})
 	}
+	p.WikiHits = nil
+	p.ArtHits = nil
 	wikiHits, artHits := s.searchWikiAndArtifacts(ctx, q)
 	for _, h := range wikiHits {
 		v := wikiHitView{Path: h.Path, Title: h.Title, Snippet: highlight(h.Snippet, q), Anchor: h.Anchor}

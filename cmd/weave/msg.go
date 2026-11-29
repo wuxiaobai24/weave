@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/wxb24/weave"
 )
@@ -33,13 +34,14 @@ func cmdSend(args []string) error {
 	page := fs.String("page", "", "关联 wiki 页面路径")
 	session := fs.Int64("session", 0, "关联会话 id")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	noWebhook := fs.Bool("no-webhook", false, "不投递 WEAVE_WEBHOOK，只写库")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf(`用法: weave send "<body>" [--action] [--page <path>] [--session <id>] [--json]`)
+		return fmt.Errorf(`用法: weave send "<body>" [--action] [--page <path>] [--session <id>] [--no-webhook] [--json]`)
 	}
 	kind := weave.KindNote
 	if *action {
@@ -56,6 +58,7 @@ func cmdSend(args []string) error {
 	if err != nil {
 		return err
 	}
+	sendWebhook(*noWebhook, m)
 	if *asJSON {
 		return encodeJSON(m)
 	}
@@ -68,6 +71,22 @@ func cmdSend(args []string) error {
 		fmt.Printf("session=%d\n", m.RefSession)
 	}
 	return nil
+}
+
+// sendWebhook 在库写入成功之后投递一份 Webhook。目标取 WEAVE_WEBHOOK，未设置就什么都不做。
+// 投递在 goroutine 里做，但发完才返回：send 是短命进程，不等就连包都出不去。
+// 失败只写 stderr，不影响 send 的退出码。
+func sendWebhook(skip bool, m weave.Message) {
+	url := strings.TrimSpace(os.Getenv(webhookEnv))
+	if skip || url == "" {
+		return
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		postWebhook(url, payloadOf(m))
+	}()
+	<-done
 }
 
 // cmdMsg 是 `weave msg <ls|read>` 的入口。

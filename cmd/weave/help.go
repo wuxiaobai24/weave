@@ -48,7 +48,7 @@ var cmdUsages = []cmdUsage{
 	{group: "评审", name: "review reply", use: "weave review reply <id> --comment cid --status resolved --note \"已改\"", desc: "回复某条批注并标记 resolved"},
 	{group: "评审", name: "review done", use: "weave review done <id>", desc: "收尾一条评审"},
 
-	{group: "消息", name: "send", use: `weave send "<body>" [--action] [--page <path>] [--session <id>] [--json] [--data dir]`, desc: "从 agent 侧给人发一条消息，--action 表示需要人拍板"},
+	{group: "消息", name: "send", use: `weave send "<body>" [--action] [--page <path>] [--session <id>] [--no-webhook] [--json] [--data dir]`, desc: "从 agent 侧给人发一条消息，--action 表示需要人拍板；设 `WEAVE_WEBHOOK` 时同时 POST 一份 JSON"},
 	{group: "消息", name: "msg ls", use: "weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] [--data dir]", desc: "列出收到的消息"},
 	{group: "消息", name: "msg read", use: "weave msg read <id> [--data dir]", desc: "把某条消息标记为已读"},
 

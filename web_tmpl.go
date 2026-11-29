@@ -88,24 +88,27 @@ a:hover{text-decoration:underline}
 }
 .top nav a:hover{background:var(--panel2);color:var(--ink);text-decoration:none}
 .top nav a.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
-.top .stats{margin-left:auto;color:var(--dim);font-size:12px;white-space:nowrap}
-.top .dot{
+.top .stats{margin-left:0;color:var(--dim);font-size:12px;white-space:nowrap}
+/* 顶栏右端：主题入口与统计并排，不让圆点自己占一行。 */
+.top .tfoot{margin-left:auto;display:flex;gap:8px;align-items:center;min-width:0}
+/* 导航数字角标：侧栏与顶栏共用 .badge 基类，默认是带数字的胶囊。 */
+.snav .badge{
+  display:inline-block;min-width:16px;padding:0 4px;margin-left:5px;border-radius:999px;
+  background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:600;
+  line-height:16px;text-align:center;vertical-align:1px;border:0;
+}
+/* 顶栏角标是绝对定位的小上标，不占 nav 项宽度。 */
+.top nav .badge{
+  position:absolute;top:-2px;right:-4px;min-width:16px;width:auto;height:16px;padding:0 4px;
+  border-radius:999px;background:var(--accent);color:var(--on-accent);font-size:10px;
+  font-weight:600;line-height:16px;text-align:center;
+}
+/* 主题入口：顶栏与侧栏底部各一个，属于页面壳而非导航项。 */
+.theme-dot{
   width:14px;height:14px;border-radius:50%;background:var(--accent);
   border:1px solid var(--line);flex:0 0 auto;display:block;
 }
-.top .dot:hover{outline:2px solid var(--panel2)}
-/* 侧栏导航数字角标：与 dot 同尺寸，带数字时撑成胶囊。 */
-.snav .nb{
-  display:inline-block;min-width:16px;padding:0 4px;margin-left:5px;border-radius:999px;
-  background:var(--accent);color:var(--on-accent);font-size:11px;font-weight:600;
-  line-height:16px;text-align:center;vertical-align:1px;
-}
-/* 顶栏角标是绝对定位的小上标，不占 nav 项宽度。 */
-.top nav .nb{
-  position:absolute;top:-2px;right:-4px;width:16px;height:16px;border-radius:50%;
-  background:var(--accent);color:var(--on-accent);font-size:10px;font-weight:600;
-  line-height:16px;text-align:center;
-}
+.theme-dot:hover{outline:2px solid var(--panel2)}
 /* 待确认收件箱：卡片底部的发布 / 删除两个按钮。 */
 .wact{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .wact button{padding:4px 10px;border-radius:5px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;cursor:pointer;font-size:12.5px}
@@ -463,7 +466,8 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
   .wiki .side{display:none}
   .top{padding:8px 12px;gap:8px}
   .top nav{gap:8px;font-size:13px}
-  .top .stats{flex:1 1 100%;margin-left:0;white-space:normal;overflow-wrap:anywhere;font-size:11px}
+  .top .tfoot{flex:1 1 100%;margin-left:0}
+  .top .stats{white-space:normal;overflow-wrap:anywhere;font-size:11px}
   h1{font-size:16px}
   .diff>summary{padding:6px 8px}
   .no{padding:0 3px}
@@ -562,9 +566,9 @@ const shellTmpl = `<!DOCTYPE html>
     <button type="submit">搜索</button>
   </form>
   <div class="snav">
-{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}{{if .Badge}}<span class="nb">{{.Badge}}</span>{{end}}</a>
+{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}{{with .Badge}}<span class="badge">{{.}}</span>{{end}}</a>
 {{end}}  </div>
-  <div class="sfoot"><a class="dot" href="/settings" title="主题" aria-label="主题"></a><span>{{.Totals}}</span></div>
+  <div class="sfoot"><a class="theme-dot" href="/settings" title="主题" aria-label="主题"></a><span>{{.Totals}}</span></div>
 </nav>
 <div class="col">
 <header class="top">
@@ -574,10 +578,9 @@ const shellTmpl = `<!DOCTYPE html>
     <button type="submit">搜索</button>
   </form>
   <nav>
-{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}{{if .Badge}}<span class="nb">{{.Badge}}</span>{{end}}</a>
+{{range .Nav}}    <a{{if .On}} class="on"{{end}} href="{{.Href}}">{{.Label}}{{with .Badge}}<span class="badge">{{.}}</span>{{end}}</a>
 {{end}}  </nav>
-  <a class="dot" href="/settings" title="主题" aria-label="主题"></a>
-  <span class="stats">{{.Stats}}</span>
+  <div class="tfoot"><a class="theme-dot" href="/settings" title="主题" aria-label="主题"></a><span class="stats">{{.Stats}}</span></div>
 </header>
 <div class="layout">
   <main>

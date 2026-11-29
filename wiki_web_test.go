@@ -390,7 +390,7 @@ func TestWikiIndexDraftsOnly(t *testing.T) {
 func TestWikiNavDraftBadge(t *testing.T) {
 	srv, data := wikiWebServer(t)
 	_, _, body := get(t, srv, "/wiki", nil)
-	if !strings.Contains(body, `<a class="on" href="/wiki">wiki<span class="nb">2</span></a>`) {
+	if !strings.Contains(body, `<a class="on" href="/wiki">wiki<span class="badge">2</span></a>`) {
 		t.Fatalf("/wiki 导航角标缺失")
 	}
 	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
@@ -398,7 +398,7 @@ func TestWikiNavDraftBadge(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _, body = get(t, srv, "/wiki", nil)
-	if strings.Contains(body, `<span class="nb">`) {
+	if strings.Contains(body, `<span class="badge">`) {
 		t.Fatal("draft 清零后导航角标还在")
 	}
 }

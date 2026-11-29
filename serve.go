@@ -106,6 +106,8 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.handleMachines(ctx, w)
 	case "/v1/artifacts":
 		s.handleArtifactsAPI(ctx, w, r)
+	case "/v1/messages":
+		s.handleMessagesAPI(w, r)
 	default:
 		if id, ok := sessionID(r.URL.Path); ok {
 			s.handleSession(ctx, w, r, id)

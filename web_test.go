@@ -348,7 +348,7 @@ func TestWebNavNoWrap(t *testing.T) {
 		if strings.Contains(block, "<br") {
 			t.Fatalf("%s 的 nav 里有 <br>: %q", path, block)
 		}
-		if !strings.Contains(block, `<span class="nb">1</span>`) {
+		if !strings.Contains(block, `<span class="badge">1</span>`) {
 			t.Fatalf("%s 的 wiki 项没有角标: %q", path, block)
 		}
 	}
@@ -357,7 +357,7 @@ func TestWebNavNoWrap(t *testing.T) {
 		!strings.Contains(r, "position:relative") {
 		t.Fatalf(".top nav a 缺 nowrap 或 relative: %q", r)
 	}
-	if r := cssRule(webCSS, ".top nav .nb"); !strings.Contains(r, "position:absolute") ||
+	if r := cssRule(webCSS, ".top nav .badge"); !strings.Contains(r, "position:absolute") ||
 		!strings.Contains(r, "width:16px") || !strings.Contains(r, "height:16px") {
 		t.Fatalf(".top nav .nb 不是绝对定位的 16px 上标: %q", r)
 	}

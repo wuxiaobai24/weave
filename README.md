@@ -94,7 +94,7 @@ weave review reply <id> --comment cid --status resolved --note "已改"
                                                                    回复某条批注并标记 resolved
 weave review done <id>                                             收尾一条评审
 
-weave send "<body>" [--action] [--page <path>] [--session <id>] [--json] [--data dir]
+weave send "<body>" [--action] [--page <path>] [--session <id>] [--no-webhook] [--json] [--data dir]
                                                                    从 agent 侧给人发一条消息，--action 表示需要人拍板
 weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] 列出收到的消息
 weave msg read <id>                                                把某条消息标记为已读
@@ -103,6 +103,23 @@ weave skill install [--all] [--dir <path>] [--dry-run]             把内置的 
 ```
 
 每个子命令的选项用 `weave <子命令> --help` 查，分组的用 `weave wiki --help`。
+
+### 消息 webhook
+
+`weave send` 写完库后，若环境变量 `WEAVE_WEBHOOK` 非空，会同时向该 URL 异步 POST 一份 JSON：
+
+```json
+{"id":12,"kind":"action","from":"pi","body":"…","page":"topics/x.md","session":1134,"at":"2026-11-29T09:00:00Z"}
+```
+
+想推到自己的 bot（Slack、飞书、自建网关都行）：
+
+```sh
+echo 'WEAVE_WEBHOOK=https://example.com/my-bot-hook' >> ~/.weave/weave.env
+```
+
+约束：5s 超时，调用方等它结束才返回，但**失败只写 stderr，不影响 `weave send` 的退出码**；
+临时不想推就加 `--no-webhook`。
 
 ## 目录结构
 
@@ -200,6 +217,8 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 | `GET /v1/sessions/{id}` | 单会话与事件分页 |
 | `GET /v1/timeline` | 指定日期（服务器本地时区）的会话活动流，`date` 缺省为今天 |
 | `GET /v1/machines` | 每台机器的会话数、事件数、最后活动时间与 `online` |
+| `GET /v1/artifacts` | 产物列表，支持 `session` 与 `limit` |
+| `GET /v1/messages` | 消息列表，信封 `{"total":N,"messages":[...]}`；支持 `unread=1`、`kind=note\|action`、`limit` |
 | `POST /v1/ingest` | edge 上传文件块，头带 `X-Weave-Machine/Harness/Path/Offset/Size` |
 | `WS /v1/edge` | edge 保活：`hello`/`hello_ok` 握手，之后 20s 一次 `ping`/`pong` |
 
