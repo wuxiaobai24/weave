@@ -565,6 +565,7 @@ func pageHref(path string, q url.Values, off int, ok bool) string {
 
 // handleWebSession 渲染 `/s/{id}`：一行元信息 + transcript 消息流。
 // `?before=<seq>&limit=N` 取 seq<before 的最后 N 条，默认渲染最新一页。
+// `?seq=N` 是 wiki sources 的回跳地址：窗口按 N 居中并高亮该条。
 func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r *http.Request, id int64) {
 	limit, err := intParam(r, "limit", webSessionPerPage, 1)
 	if err != nil {
@@ -573,6 +574,11 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 	}
 	limit = min(limit, 500)
 	before, err := intParam(r, "before", 0, 0)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
+		return
+	}
+	seq, err := intParam(r, "seq", 0, 0)
 	if err != nil {
 		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
 		return
@@ -591,7 +597,10 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if before <= 0 || before > sp.MaxSeq+1 {
+	if seq > 0 {
+		// 指定了回跳的 seq：窗口以它为中心，before 由它算出来。
+		before = seqWindowBefore(seq, limit, sp)
+	} else if before <= 0 || before > sp.MaxSeq+1 {
 		before = sp.MaxSeq + 1
 	}
 	evs, err := querySessionEventsBefore(ctx, s.DB, id, before, limit)
@@ -635,6 +644,12 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 		p.Artifacts = append(p.Artifacts, newArtifactView(a))
 	}
 	p.Blocks = buildTranscript(evs)
+	// 窗口已经包含该 seq 才算命中；会话变过、消息被挤掉时只给提示。
+	if seq > 0 && seqInWindow(seq, before, limit) && markJump(p.Blocks, seq) {
+		p.Jump = sessionJump{Seq: seq, Found: true}
+	} else if seq > 0 {
+		p.Jump = sessionJump{Seq: seq}
+	}
 	oldest, newest := sp.MinSeq, sp.MaxSeq+1
 	if len(evs) > 0 {
 		oldest, newest = evs[0].Seq, evs[len(evs)-1].Seq

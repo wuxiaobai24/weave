@@ -230,4 +230,8 @@ type wikiSourceView struct {
 	SID    int64
 	Seq    int
 	Broken bool
+	// HasTarget 为真表示 ref 解析出了会话与起始序号，模板把它渲染成可回跳的链接。
+	HasTarget bool
+	// Href 是回跳地址，形如 /s/44?seq=120#e120。
+	Href string
 }

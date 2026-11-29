@@ -344,6 +344,10 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 .l-add .sg{color:var(--ok);background:color-mix(in srgb, var(--ok) 14%, var(--panel))}
 .l-del .tx{background:color-mix(in srgb, var(--bad) 14%, var(--panel));color:color-mix(in srgb, var(--bad) 45%, var(--ink))}
 .l-del .sg{color:var(--bad);background:color-mix(in srgb, var(--bad) 14%, var(--panel))}
+.tl-item.hl,.tl-tools.hl{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.jumpok{margin:0 0 10px;font-size:12.5px;color:var(--ok)}
+.jumpok a{color:var(--accent)}
+.jumpmiss{margin:0 0 10px;font-size:12.5px;color:var(--warn)}
 .cmt{grid-column:1/-1;background:color-mix(in srgb, var(--warn) 10%, var(--panel));border-left:3px solid var(--warn);border-radius:0 6px 6px 0;padding:6px 10px;margin:4px 8px;font-size:13px;min-width:0}
 .cmt .cbody{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px}
 .cmt .chead{display:flex;gap:8px;flex-wrap:wrap;align-items:baseline;font-size:11px;color:var(--dim)}
@@ -597,13 +601,16 @@ const sessionTmpl = `{{define "body"}}
 {{end}}
 {{with .Summary}}<p class="slead">{{.}}</p>
 {{end}}<p class="sspan">{{.Span}}</p>
+{{if .Jump.Seq}}{{if .Jump.Found}}<p class="jumpok">已定位到 sources 引用的 <a href="#e{{.Jump.Seq}}">#{{.Jump.Seq}}</a>。</p>
+{{else}}<p class="jumpmiss">该消息已不在会话中（引用的 #{{.Jump.Seq}} 找不到），下面是它附近的内容。</p>
+{{end}}{{end}}
 {{if .Links.Older}}<p class="tl-older"><a href="{{.Links.Older}}" rel="prev">↑ 加载更早的 {{.Per}} 条</a></p>
 {{end}}<div class="tl">
-{{range .Blocks}}{{if .Group}}  <details class="tl-tools">
+{{range .Blocks}}{{if .Group}}  <details class="tl-tools{{if .Jump}} hl{{end}}"{{if .Jump}} id="e{{.Seq}}"{{end}}>
     <summary><span class="tt-mark">▸</span><span class="tt-n">{{.N}} 次工具</span><span class="tt-sep">·</span><span class="tt-names">{{.Names}}</span><span class="tt-sep">·</span><span class="tt-lines">共 {{.Lines}} 行</span>{{with .T}}<span class="tt-t">{{.}}</span>{{end}}</summary>
 {{range .Items}}    <div class="ti"><span class="ti-seq">#{{.Seq}}</span><span class="ti-name">{{.Name}}</span><span class="ti-sep">·</span><span class="ti-lines">{{.Lines}} 行</span><span class="ti-sep">·</span><span class="ti-head">{{.Head}}</span></div>
 {{end}}  </details>
-{{else}}  <article class="tl-item {{.Role}}" id="m{{.Seq}}">
+{{else}}  <article class="tl-item {{.Role}}{{if .Jump}} hl{{end}}" id="e{{.Seq}}">
     <div class="tl-h"><span class="tl-role">{{.Label}}</span>{{with .T}}<span class="tl-t">{{.}}</span>{{end}}<span class="tl-seq">#{{.Seq}}</span></div>
 {{template "segs" .Segs}}  </article>
 {{end}}{{else}}  <p class="empty">这个会话没有消息。</p>
@@ -762,7 +769,7 @@ const wikiPageTmpl = `{{define "body"}}
 {{with .Sources}}<section class="blk box" id="sources">
   <h2>来源会话 · {{len .}}</h2>
   <ul>
-{{range .}}    <li><a href="/s/{{.SID}}">{{.Ref}}</a>{{if .Broken}} <span class="n">broken-source</span>{{end}}</li>
+{{range .}}    <li>{{if .HasTarget}}<a href="{{.Href}}">{{.Ref}}</a>{{else}}{{.Ref}}{{end}}{{if .Broken}} <span class="n">broken-source</span>{{end}}</li>
 {{end}}  </ul>
 </section>
 {{end}}</div>

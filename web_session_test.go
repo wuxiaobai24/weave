@@ -171,10 +171,10 @@ func TestSessionPagination(t *testing.T) {
 		t.Fatalf("默认页窗口 = %q", between(body, `class="sspan">`, "</p>"))
 	}
 	// 默认页拿到的是最后 80 条：seq 199 在，seq 0 不在。
-	if !strings.Contains(body, `id="m199"`) && !strings.Contains(body, "#199") {
+	if !strings.Contains(body, `id="e199"`) && !strings.Contains(body, "#199") {
 		t.Fatal("默认页没有最后一条")
 	}
-	if strings.Contains(body, `id="m0"`) {
+	if strings.Contains(body, `id="e0"`) {
 		t.Fatal("默认页不该从第 0 条开始")
 	}
 	if !strings.Contains(body, "加载更早的 ") || !strings.Contains(body, "共 200 条") {

@@ -119,7 +119,7 @@ func TestWebSessionDetail(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET %s = %d", path, code)
 	}
-	for _, want := range []string{`class="tl-item tl-user" id="m0"`, `class="smeta"`, "testbox",
+	for _, want := range []string{`class="tl-item tl-user" id="e0"`, `class="smeta"`, "testbox",
 		"pi", "/proj", `class="tl-item tl-assistant"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("%s 缺 %q", path, want)

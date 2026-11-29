@@ -67,6 +67,8 @@ type toolItem struct {
 type tlBlock struct {
 	Group bool
 	Seq   int
+	// Jump 为真表示 ?seq=N 指到了这一条，模板给它加 class="hl"。
+	Jump  bool
 	Role  string
 	Label string
 	T     string
@@ -105,6 +107,13 @@ type sessionLinks struct {
 	Last  string
 }
 
+// sessionJump 是 `?seq=N` 定位到的一条消息：窗口按它居中，页面上高亮它。
+// 找不到该 seq 时 Found 为假，页面给一句提示而不是报错。
+type sessionJump struct {
+	Seq   int
+	Found bool
+}
+
 // sessionDetailPage 是会话详情页面。
 type sessionDetailPage struct {
 	pageCommon
@@ -117,6 +126,8 @@ type sessionDetailPage struct {
 	Span    string
 	Per     int
 	Links   sessionLinks
+	// Jump 是 ?seq=N 的定位结果；Seq 非零时页面上给该条加 class="hl"。
+	Jump sessionJump
 	// Artifacts 是这个会话产出过的文件；为空时整个区块不渲染。
 	Artifacts []artifactView
 }
@@ -216,6 +227,30 @@ func sessionLinksOf(id int64, limit int, sp sessionSpan, oldest, newest, firstBe
 		l.First = sessionLink(id, firstBefore, limit)
 	}
 	return l
+}
+
+// seqWindowBefore 给出「让 seq 落在窗口内」的 before 取值。
+// 现有分页语义是 seq<before 的最后 limit 条，直接用 limit 会把 seq 挤到窗口外，
+// 所以先以 seq 为中心取半窗，再夹到会话的首尾之间，窗口宽度仍是 limit。
+func seqWindowBefore(seq, limit int, sp sessionSpan) int {
+	if limit < 1 {
+		limit = 1
+	}
+	half := limit / 2
+	from := seq - half
+	if from < sp.MinSeq {
+		from = sp.MinSeq
+	}
+	to := from + limit
+	if to > sp.MaxSeq+1 {
+		to = sp.MaxSeq + 1
+	}
+	return to
+}
+
+// seqInWindow 判断 seq 是否落在 [before-limit, before) 这段里。
+func seqInWindow(seq, before, limit int) bool {
+	return seq < before && seq >= before-limit
 }
 
 // querySessionSpan 取一个会话事件的序号范围与总数。
@@ -400,6 +435,29 @@ func buildTranscript(evs []Event) []tlBlock {
 		i++
 	}
 	return out
+}
+
+// markJump 把 `?seq=N` 指到的那条消息标记出来：消息块看 Seq，
+// 工具折叠组看它覆盖的区间，落点必有一条命中。
+func markJump(blocks []tlBlock, seq int) bool {
+	if seq <= 0 {
+		return false
+	}
+	for i := range blocks {
+		b := &blocks[i]
+		if b.Group {
+			if seq >= b.Seq && seq < b.Seq+b.N {
+				b.Jump = true
+				return true
+			}
+			continue
+		}
+		if b.Seq == seq {
+			b.Jump = true
+			return true
+		}
+	}
+	return false
 }
 
 // messageSegs 把一条消息的正文切成要渲染的段。可见部分受一份预算约束：

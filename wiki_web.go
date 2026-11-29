@@ -143,6 +143,8 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 		sv := wikiSourceView{Ref: src, Broken: broken[src]}
 		if sid, from, _, ok := parseSourceRef(src); ok {
 			sv.SID, sv.Seq = sid, from
+			sv.HasTarget = true
+			sv.Href = sourceHref(sid, from)
 		}
 		v.Sources = append(v.Sources, sv)
 	}
@@ -267,6 +269,13 @@ func findBlock(pg Page, anchor string) (WikiBlock, bool) {
 		}
 	}
 	return WikiBlock{}, false
+}
+
+// sourceHref 把「会话:起始序号」拼成可回跳的地址：
+// 会话页按 seq 居中开窗，再用 #e<seq> 落在该条消息上。seq 可以为 0，那是会话首条。
+func sourceHref(sid int64, seq int) string {
+	return "/s/" + strconv.FormatInt(sid, 10) +
+		"?seq=" + strconv.Itoa(seq) + "#e" + strconv.Itoa(seq)
 }
 
 // wikiComments 返回绑定当前库的批注 store。

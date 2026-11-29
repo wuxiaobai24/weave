@@ -123,8 +123,9 @@ func TestWikiWebSources(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("GET sources 页 = %d", code)
 	}
-	if !strings.Contains(body, `href="/s/`+itoa(sid)+`"`) || !strings.Contains(body, ref) {
-		t.Fatalf("sources 未链接到 /s/{id}")
+	// sources 是可回跳的链接：/s/<id>?seq=<起始序号>#e<起始序号>。
+	if !strings.Contains(body, `href="/s/`+itoa(sid)+`?seq=0#e0"`) || !strings.Contains(body, ref) {
+		t.Fatalf("sources 未链接到 /s/{id}?seq=…#e…")
 	}
 	if !strings.Contains(body, "来源会话 · 2") {
 		t.Fatalf("sources 区块没有带条数的标题")

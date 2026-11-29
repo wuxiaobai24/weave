@@ -240,8 +240,10 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 页脚给「最早 / 最新」跳转。会话列表每行两行字（时间 + 票号标题 + harness/条数，摘要 + 模型/时长），
 高度 58px。412px 宽下无横向滚动。
 
-wiki 正文里的 `[[target|alias]]` 渲染成 `<a href="/wiki/target">alias</a>`，sources 的 `44:120` 链接到
-`/s/44#m120`；反链区块列出所有 `wiki_links.to_path` 等于当前页的 `from_path`。
+wiki 正文里的 `[[target|alias]]` 渲染成 `<a href="/wiki/target">alias</a>`，sources 的 `44:120-160` 链接到
+`/s/44?seq=120#e120`：会话页按 `?seq=N` 把分页窗口以 N 居中（默认 80 条，N 一定落在窗内），
+该条消息带 `id="e<N>"` 与 `class="hl"` 高亮；N 已不在会话里时给「该消息已不在会话中」的提示而非 500。
+反链区块列出所有 `wiki_links.to_path` 等于当前页的 `from_path`。
 draft 页面在 `/wiki` 列表的标题后带虚线 `未验证` 徽标，在详情页顶部状态徽标显示 `draft` 并多一行
 「此页未标注来源，结论未经对话验证。」；反链区块里指向 draft 页的条目用灰字且不给链接。
 
