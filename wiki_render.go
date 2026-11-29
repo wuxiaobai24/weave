@@ -20,7 +20,10 @@ var markdown = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
 	goldmark.WithRendererOptions(mdhtml.WithUnsafe()),
 	goldmark.WithRendererOptions(
-		gmrenderer.WithNodeRenderers(util.Prioritized(&anchorRenderer{}, 400)),
+		gmrenderer.WithNodeRenderers(
+			util.Prioritized(&chartRenderer{}, 300),
+			util.Prioritized(&anchorRenderer{}, 400),
+		),
 	),
 )
 

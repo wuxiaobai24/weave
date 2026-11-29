@@ -103,6 +103,12 @@ a:hover{text-decoration:underline}
 .wact button:hover{border-color:var(--accent);color:var(--accent)}
 .wact button.del:hover{border-color:var(--bad);color:var(--bad)}
 .warnbar{background:color-mix(in srgb, var(--warn) 14%, var(--panel));border:1px solid color-mix(in srgb, var(--warn) 45%, var(--line));border-radius:8px;padding:8px 12px;margin:0 0 14px;font-size:13px;color:var(--ink)}
+/* chart 围栏：内联 SVG 撑满所在列，出错时只留一行提示与原文。 */
+.chart{margin:14px 0;min-width:0}
+.chart svg{display:block;width:100%;height:auto}
+.chart.err{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--panel)}
+.chart-err{color:var(--warn);font-size:13px;margin:0 0 6px}
+.chart.err pre{margin:0;color:var(--dim);font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .n{color:var(--dim)}
 .layout{
   display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:20px;
