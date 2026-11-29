@@ -152,6 +152,59 @@ func TestWikiWebBacklinksEmpty(t *testing.T) {
 	}
 }
 
+// TestWikiWebDraftBadge 校验 draft 在列表、详情与反链上的可见标记。
+func TestWikiWebDraftBadge(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	var sid int64
+	if err := srv.DB.QueryRow(`SELECT id FROM sessions ORDER BY id LIMIT 1`).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	if _, err := w.Write(WriteOpts{Path: "topics/verified.md",
+		Body: "<!-- weave:sources " + itoa(sid) + ":0-1 -->\n# 已验证\n\n有来源的结论。\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(WriteOpts{Path: "topics/loose.md",
+		Body: "# 没来源\n\n引用 [[topics/verified]]。\n"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 列表：三页无来源都是 draft，每页标题后一个残章。
+	code, _, body := get(t, srv, "/wiki", nil)
+	if code != 200 {
+		t.Fatalf("GET /wiki = %d", code)
+	}
+	if n := strings.Count(body, `<span class="tag draft">未验证</span>`); n != 3 {
+		t.Fatalf("/wiki 上未验证徽章 %d 个，期望 3", n)
+	}
+
+	// 详情：顶部状态徽标变 draft，正文之上多一行提示。
+	code, _, body = get(t, srv, "/wiki/topics/loose.md", nil)
+	if code != 200 {
+		t.Fatalf("GET 草稿页 = %d", code)
+	}
+	for _, want := range []string{`<span class="tag draft">draft</span>`,
+		`<p class="unverified">此页未标注来源，结论未经对话验证。</p>`} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("草稿详情缺 %q", want)
+		}
+	}
+
+	// published 页不能出现未验证字样，徽章走原来的样式。
+	_, _, body = get(t, srv, "/wiki/topics/verified.md", nil)
+	if strings.Contains(body, "未经对话验证") || strings.Contains(body, "未验证") {
+		t.Fatal("published 页不应带未验证标记")
+	}
+	if !strings.Contains(body, `<span class="tag p">published</span>`) {
+		t.Fatal("published 页缺顶部状态徽章")
+	}
+	// 反链里的 draft 源页用灰字，不给链接。
+	if !strings.Contains(body, "被引用 · 1") ||
+		!strings.Contains(body, `<span class="n">topics/loose.md</span> <span class="n">«topics/verified»</span>`) {
+		t.Fatalf("反链里的 draft 页未灰显: %q", body)
+	}
+}
+
 // TestDropDuplicateH1 校验只去掉与页面标题相同的首个 h1，围栏里的不动。
 func TestDropDuplicateH1(t *testing.T) {
 	body := "# 标题\n\n正文\n\n## 小节\n"

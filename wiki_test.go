@@ -214,6 +214,159 @@ func TestWikiSources(t *testing.T) {
 	}
 }
 
+// TestWikiStatusBySources 校验：无 sources 只能 draft，合法 sources 才 published。
+func TestWikiStatusBySources(t *testing.T) {
+	w, closer := wikiFixture(t)
+	defer closer()
+
+	res, err := w.Write(WriteOpts{Path: "topics/bare.md", Body: "# 无源\n结论\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != PageStatusDraft {
+		t.Fatalf("无 sources 的状态 = %q", res.Status)
+	}
+	if !warnHas(res.Warn, "无 sources") || len(res.Hint) != 1 {
+		t.Fatalf("warnings = %v hints = %v", res.Warn, res.Hint)
+	}
+	if pg, err := w.Read("topics/bare.md"); err != nil || pg.Status != PageStatusDraft {
+		t.Fatalf("read status = %+v err = %v", pg.Status, err)
+	}
+
+	var sid int64
+	if err := w.DB.QueryRow(`SELECT id FROM sessions ORDER BY id LIMIT 1`).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	good := itoa(sid) + ":0-1"
+	res, err = w.Write(WriteOpts{Path: "topics/sourced.md",
+		Body: "<!-- weave:sources " + good + " -->\n# 有源\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != PageStatusPublished || len(res.Warn) != 0 {
+		t.Fatalf("合法 sources 的状态 = %q warnings = %v", res.Status, res.Warn)
+	}
+
+	res, err = w.Write(WriteOpts{Path: "topics/broken.md",
+		Body: "<!-- weave:sources 9999:1 -->\n# 断源\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != PageStatusDraft || !warnHas(res.Warn, "broken-source: 9999:1") {
+		t.Fatalf("坏 sources 的状态 = %q warnings = %v", res.Status, res.Warn)
+	}
+
+	res, err = w.Write(WriteOpts{Path: "topics/forced.md", Body: "# 强发\n", ForcePublish: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != PageStatusPublished || !warnHas(res.Warn, "无 sources") {
+		t.Fatalf("--force-publish 的状态 = %q warnings = %v", res.Status, res.Warn)
+	}
+	if pg, _ := w.Read("topics/forced.md"); pg.Status != PageStatusPublished {
+		t.Fatalf("force-publish 落库状态 = %q", pg.Status)
+	}
+	if items, err := w.List(""); err != nil {
+		t.Fatal(err)
+	} else {
+		if len(items) != 4 {
+			t.Fatalf("ls = %+v", items)
+		}
+		for _, it := range items {
+			if it.Path == "topics/forced.md" && it.Status != PageStatusPublished {
+				t.Fatalf("force-publish 在 ls 里被降级: %q", it.Status)
+			}
+		}
+	}
+
+	// 正文没变也报同样的纪律，不能因为跳过 commit 就静默。
+	res, err = w.Write(WriteOpts{Path: "topics/bare.md", Body: "# 无源\n结论\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != PageStatusDraft || !warnHas(res.Warn, "无 sources") {
+		t.Fatalf("重复写入的状态 = %q warnings = %v", res.Status, res.Warn)
+	}
+	// 旧的无来源页再写一次也还是 draft：只有 --force-publish 能把它抬回 published。
+	res, err = w.Write(WriteOpts{Path: "topics/bare.md", Body: "# 无源\n换个结论\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status != PageStatusDraft {
+		t.Fatalf("无来源旧页重写的状态 = %q", res.Status)
+	}
+}
+
+// TestWikiLint 校验 lint 的清单，以及 --fix 只降级无来源的 published。
+func TestWikiLint(t *testing.T) {
+	w, closer := wikiFixture(t)
+	defer closer()
+
+	if _, err := w.Write(WriteOpts{Path: "topics/no-source.md", Body: "# 无源\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(WriteOpts{Path: "topics/hub.md",
+		Body: "# 枢纽\n\n[[topics/no-source]] 与 [[topics/nowhere]]\n"}); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := w.Lint(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contains(rep.NoSources, "topics/no-source.md") || !contains(rep.NoSources, "topics/hub.md") {
+		t.Fatalf("无来源清单 = %v", rep.NoSources)
+	}
+	if len(rep.BrokenLinks) != 1 || !strings.Contains(rep.BrokenLinks[0], "topics/nowhere.md") {
+		t.Fatalf("断链清单 = %v", rep.BrokenLinks)
+	}
+	// 两页都没人引用自己以外的东西：hub 指向 no-source，所以 no-source 不是孤儿。
+	if !contains(rep.Orphans, "topics/hub.md") || contains(rep.Orphans, "topics/no-source.md") {
+		t.Fatalf("孤儿清单 = %v", rep.Orphans)
+	}
+	if len(rep.Fixed) != 0 {
+		t.Fatalf("不带 --fix 不应降级: %v", rep.Fixed)
+	}
+
+	// 模拟存量：库里存着 published，但页面没有 sources。
+	if _, err := w.DB.Exec(`UPDATE pages SET status='published' WHERE path='topics/hub.md'`); err != nil {
+		t.Fatal(err)
+	}
+	rep, err = w.Lint(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Fixed) != 1 || rep.Fixed[0] != "topics/hub.md" {
+		t.Fatalf("降级清单 = %v", rep.Fixed)
+	}
+	var status string
+	if err := w.DB.QueryRow(`SELECT status FROM pages WHERE path='topics/hub.md'`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != PageStatusDraft {
+		t.Fatalf("降级后库里的状态 = %q", status)
+	}
+}
+
+// warnHas 判断告警里有没有包含 sub 的一条。
+func warnHas(warns []string, sub string) bool {
+	for _, w := range warns {
+		if strings.Contains(w, sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// contains 判断字符串切片里有没有 v。
+func contains(list []string, v string) bool {
+	for _, s := range list {
+		if s == v {
+			return true
+		}
+	}
+	return false
+}
+
 // TestWikiRebuildFromDisk 校验删掉派生表后能从 wiki/ 目录重建。
 func TestWikiRebuildFromDisk(t *testing.T) {
 	w, closer := wikiFixture(t)

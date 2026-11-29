@@ -39,7 +39,8 @@ func (s *Server) handleWikiIndex(ctx context.Context, w http.ResponseWriter, r *
 	p := wikiIndexPage{pageCommon: s.common(ctx, r, "wiki"), Total: len(items)}
 	byDir := map[string][]wikiPageView{}
 	for _, it := range items {
-		v := wikiPageView{Path: it.Path, Title: it.Title, Status: it.Status, Updated: fmtTS(it.UpdatedAt)}
+		v := wikiPageView{Path: it.Path, Title: it.Title, Status: it.Status, Draft: it.Status == PageStatusDraft,
+			Updated: fmtTS(it.UpdatedAt)}
 		dir := "."
 		if i := strings.LastIndexByte(it.Path, '/'); i > 0 {
 			dir = it.Path[:i]
@@ -71,7 +72,7 @@ func topRecent(items []PageInfo, n int) []wikiPageView {
 			break
 		}
 		out = append(out, wikiPageView{Path: it.Path, Title: it.Title, Status: it.Status,
-			Updated: fmtTS(it.UpdatedAt)})
+			Draft: it.Status == PageStatusDraft, Updated: fmtTS(it.UpdatedAt)})
 	}
 	return out
 }
@@ -89,13 +90,15 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 		Path:       pg.Path,
 		Title:      pg.Title,
 		Status:     pg.Status,
+		Draft:      pg.Status == PageStatusDraft,
 		Body:       renderWikiTitle(pg.Body, pg.Title),
 		Updated:    fmtTS(pg.UpdatedAt),
 		UpdatedBy:  pg.UpdatedBy,
 		Hash:       pg.Hash,
 	}
 	for _, l := range pg.Back {
-		v.Backlinks = append(v.Backlinks, wikiLinkView{Path: l.From, Anchor: l.Anchor, Kind: l.Kind})
+		v.Backlinks = append(v.Backlinks, wikiLinkView{Path: l.From, Anchor: l.Anchor, Kind: l.Kind,
+			Draft: wk.pageIsDraft(l.From)})
 	}
 	v.BackTitle = fmt.Sprintf("被引用 · %d", len(pg.Back))
 	for _, l := range pg.Links {
@@ -118,4 +121,17 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 // wiki 返回绑定当前数据目录的 wiki 句柄。
 func (s *Server) wiki() *Wiki {
 	return &Wiki{Dir: WikiDir(s.Data), DB: s.DB, Now: s.Now}
+}
+
+// pageIsDraft 判断反链源页是不是 draft，用于把它渲染成灰字。
+func (w *Wiki) pageIsDraft(p string) bool {
+	body, err := w.readFile(p)
+	if err != nil {
+		return false
+	}
+	if w.storedStatus(p) == PageStatusDraft {
+		return true
+	}
+	srcs, broken := w.classifySources(body)
+	return !verifiable(srcs, broken)
 }

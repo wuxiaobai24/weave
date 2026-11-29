@@ -26,7 +26,7 @@ func TestEverySubcommandHasHelpLine(t *testing.T) {
 		seen[c.name] = true
 	}
 	for _, want := range []string{"index", "stats", "search", "show", "serve", "edge",
-		"wiki read", "wiki write", "wiki patch", "wiki links", "wiki ls", "wiki rebuild",
+		"wiki read", "wiki write", "wiki patch", "wiki links", "wiki ls", "wiki rebuild", "wiki lint",
 		"review open", "review show", "review ls", "review comment add", "review submit",
 		"review reply", "review done", "send", "msg ls", "msg read", "skill install"} {
 		if !seen[want] {

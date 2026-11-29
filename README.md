@@ -74,13 +74,14 @@ weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--v
                                                                    把本机会话增量推给 hub
 
 weave wiki read <path> [--section <h2>] [--json]                   读一个页面，可只取某个二级标题下的小节
-weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent]
+weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--force-publish] [--agent]
                                                                    整页写入，带 --sources 与 --base-hash 冲突检测
 weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]
                                                                    按字面替换局部内容
 weave wiki links <path>                                            列出页面的出链、反链与断链
 weave wiki ls [--prefix topics/] [--json]                          列出全部页面
 weave wiki rebuild                                                 从 wiki 目录重建索引表
+weave wiki lint [--fix]                                            列出无来源页 / 断链页 / 孤儿页，--fix 把无来源的 published 降为 draft
 
 weave review open --repo /abs/path --range HEAD~1..HEAD | HEAD..WORKTREE [--json]
                                                                    对某个 diff 范围开一条评审线
@@ -168,6 +169,11 @@ omp 与 pi 结构相同，共用同一个适配器；两者的 `message` 行按�
 - `<!-- weave:sources 44:120-160,51:88 -->` 存进 `pages.sources_json`，每个 `sid:seq` 都对着 `events`
   校验，不存在的标 `broken-source`。`--sources` 会把条目并进正文顶部的同一份声明。
 
+状态由来源决定：正文声明的 sources 至少一条且全部校验通过才是 `published`，否则落 `draft`，stderr 打
+`warn: 无 sources，页面标为 draft（未验证）` 与一行修法提示。`--force-publish` 显式跳过这条纪律。
+一旦落成 draft，再写同一页仍是 draft，只有 `--force-publish` 或补齐合法 sources 才能抬回 published。
+`weave wiki lint` 报告无来源页 / 断链页 / 孤儿页，`lint --fix` 把库里存着的无来源 `published` 降级为 draft。
+
 分区规则：页面里成对的 `<!-- weave:auto:start -->` / `<!-- weave:auto:end -->` 之间是 agent 可重写的区段。
 两侧都有标记时只替换标记之间的内容；没有标记的页面被 `--agent` 覆写会被拒（`human region protected`），
 必须显式 `--force`。`--agent` 的 `patch` 目标落在标记之外同样被拒。
@@ -218,6 +224,8 @@ tool 类消息（`tool_call` / `tool_result`）默认收进 `<details>`，summar
 
 wiki 正文里的 `[[target|alias]]` 渲染成 `<a href="/wiki/target">alias</a>`，sources 的 `44:120` 链接到
 `/s/44#m120`；反链区块列出所有 `wiki_links.to_path` 等于当前页的 `from_path`。
+draft 页面在 `/wiki` 列表的标题后带虚线 `未验证` 徽标，在详情页顶部状态徽标显示 `draft` 并多一行
+「此页未标注来源，结论未经对话验证。」；反链区块里指向 draft 页的条目用灰字且不给链接。
 
 ### 采集链路的不变量
 

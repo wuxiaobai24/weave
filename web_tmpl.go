@@ -91,6 +91,7 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
   border:1px solid var(--line);color:var(--dim);margin-right:6px;
 }
 .tag.p{color:var(--accent);border-color:#245a52}
+.tag.draft{color:var(--dim);border-style:dashed}
 .box{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px;margin-bottom:16px;min-width:0}
 .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:6px 16px;margin:0}
 .kv div{min-width:0}
@@ -160,6 +161,7 @@ mark{background:#facc15;color:#1a1300;border-radius:3px;padding:0 2px}
 .blk ul{list-style:none;margin:0;padding:0}
 .blk li{padding:3px 0;font-size:13px;overflow-wrap:anywhere}
 .empty{color:var(--dim);padding:20px 12px;border:1px dashed var(--line);border-radius:8px}
+.unverified{margin:0 0 12px;padding:8px 12px;border:1px dashed var(--line);border-radius:6px;color:var(--dim);font-size:13px}
 .rvlist{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .rvlist li{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--line);border-radius:8px;padding:8px 12px;min-width:0}
 .rvlist li.open{border-left-color:#fbbf24}
@@ -423,7 +425,7 @@ const wikiIndexTmpl = `{{define "body"}}
   <h3>{{.Dir}}</h3>
 {{range .Pages}}  <div class="sess row">
     <div class="t">{{.Updated}}</div>
-    <div class="title"><a href="/wiki/{{.Path}}">{{.Title}}</a>
+    <div class="title"><a href="/wiki/{{.Path}}">{{.Title}}</a>{{if .Draft}} <span class="tag draft">未验证</span>{{end}}
       <div class="sub">{{.Path}}</div></div>
     <div class="right">{{.Status}}</div>
   </div>
@@ -446,12 +448,13 @@ const wikiPageTmpl = `{{define "body"}}
 <div class="wiki">
 <div>
 <h1>{{.Title}}</h1>
-<p class="muted"><span class="tag p">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
+<p class="muted"><span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
+{{if .Draft}}<p class="unverified">此页未标注来源，结论未经对话验证。</p>{{end}}
 <article class="box md">{{.Body}}</article>
 <section class="blk box" id="backlinks">
   <h2>{{.BackTitle}}</h2>
   <ul>
-{{range .Backlinks}}    <li><a href="/wiki/{{.Path}}">{{.Path}}</a>{{if .Anchor}} <span class="n">«{{.Anchor}}»</span>{{end}}</li>
+{{range .Backlinks}}    <li>{{if .Draft}}<span class="n">{{.Path}}</span>{{else}}<a href="/wiki/{{.Path}}">{{.Path}}</a>{{end}}{{if .Anchor}} <span class="n">«{{.Anchor}}»</span>{{end}}</li>
 {{else}}    <li class="n">暂无页面引用此处</li>
 {{end}}  </ul>
 </section>

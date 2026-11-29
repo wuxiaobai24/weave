@@ -11,13 +11,13 @@ import (
 	"github.com/wxb24/weave"
 )
 
-// cmdWiki 是 `weave wiki <read|write|patch|links|ls|rebuild>` 的入口。
+// cmdWiki 是 `weave wiki <read|write|patch|links|ls|rebuild|lint>` 的入口。
 func cmdWiki(args []string) error {
 	if subcommandHelp("wiki", args) {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild> ...")
+		return fmt.Errorf("用法: weave wiki <read|write|patch|links|ls|rebuild|lint> ...")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -33,6 +33,8 @@ func cmdWiki(args []string) error {
 		return wikiLs(rest)
 	case "rebuild":
 		return wikiRebuild(rest)
+	case "lint":
+		return wikiLint(rest)
 	}
 	return fmt.Errorf("未知的 wiki 子命令 %q", sub)
 }
@@ -108,8 +110,8 @@ func wikiWrite(args []string) error {
 	fs := newFlags("wiki write")
 	file := fs.String("file", "", "正文来源，- 表示 stdin")
 	baseHash := fs.String("base-hash", "", "乐观锁基准 hash，不符则 409")
-	sources := fs.String("sources", "", "逗号分隔的 sid:seq 或 sid:from-to")
-	status := fs.String("status", "", "published | draft")
+	sources := fs.String("sources", "", "逗号分隔的 sid:seq 或 sid:from-to，全页合法才 published")
+	forcePublish := fs.Bool("force-publish", false, "无 sources 也标 published，显式承担风险")
 	agent := fs.Bool("agent", false, "以 weave:agent 身份提交，并受 human 区保护")
 	force := fs.Bool("force", false, "允许整页覆盖，包括 human 区")
 	msg := fs.String("message", "", "git commit message")
@@ -119,7 +121,7 @@ func wikiWrite(args []string) error {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("用法: weave wiki write <path> --file -|<f> [--base-hash h] [--sources ...] [--status draft]")
+		return fmt.Errorf("用法: weave wiki write <path> --file -|<f> [--base-hash h] [--sources ...] [--force-publish]")
 	}
 	body, err := readBody(*file)
 	if err != nil {
@@ -132,7 +134,7 @@ func wikiWrite(args []string) error {
 	defer closer()
 	res, err := w.Write(weave.WriteOpts{
 		Path: fs.Arg(0), Body: weave.SourcesWithFlag(body, splitList(*sources)),
-		BaseHash: *baseHash, Status: *status, Agent: *agent, Force: *force, Message: *msg,
+		BaseHash: *baseHash, Agent: *agent, Force: *force, ForcePublish: *forcePublish, Message: *msg,
 	})
 	if err != nil {
 		var ce *weave.ConflictError
@@ -294,18 +296,72 @@ func wikiRebuild(args []string) error {
 	return nil
 }
 
-// reportWrite 打印写入结果与告警。
+// wikiLint 列出无来源页 / 断链页 / 孤儿页；--fix 把无来源的 published 降级为 draft。
+func wikiLint(args []string) error {
+	fs := newFlags("wiki lint")
+	fix := fs.Bool("fix", false, "把无 sources 的 published 页面降级为 draft")
+	data := fs.String("data", "", "数据目录")
+	dbPath := fs.String("db", "", "库文件路径")
+	if err := fs.Parse(permute(fs, args)); err != nil {
+		return err
+	}
+	w, closer, err := openWiki(dataFlag(*data), *dbPath)
+	if err != nil {
+		return err
+	}
+	defer closer()
+	report, err := w.Lint(*fix)
+	if err != nil {
+		return err
+	}
+	printLint(report)
+	return nil
+}
+
+// printLint 把三张清单打印到 stdout，降级明细打印到 stderr。
+func printLint(rep weave.LintReport) {
+	groups := []struct {
+		title string
+		items []string
+	}{
+		{"无来源页", rep.NoSources},
+		{"断链页", rep.BrokenLinks},
+		{"孤儿页", rep.Orphans},
+	}
+	for _, g := range groups {
+		fmt.Printf("%s · %d\n", g.title, len(g.items))
+		for _, it := range g.items {
+			fmt.Printf("  %s\n", it)
+		}
+	}
+	if len(rep.Fixed) > 0 {
+		fmt.Printf("降级为 draft · %d\n", len(rep.Fixed))
+		for _, it := range rep.Fixed {
+			fmt.Fprintf(os.Stderr, "demote: %s published -> draft\n", it)
+		}
+	}
+	if rep.Clean() {
+		fmt.Println("lint: 干净")
+		return
+	}
+	fmt.Printf("\n共 %d 个问题\n", len(rep.NoSources)+len(rep.BrokenLinks)+len(rep.Orphans))
+}
+
+// reportWrite 打印写入结果、状态、告警与提示。
 func reportWrite(res weave.WriteResult) {
 	action := "updated"
 	if res.Created {
 		action = "created"
 	}
-	fmt.Printf("%s %s  hash=%s  links=%d\n", action, res.Path, res.Hash[:12], res.Links)
+	fmt.Printf("%s %s  hash=%s  links=%d  status=%s\n", action, res.Path, res.Hash[:12], res.Links, res.Status)
 	if len(res.Sources) > 0 {
 		fmt.Printf("sources: %s\n", strings.Join(res.Sources, ","))
 	}
 	for _, w := range res.Warn {
 		fmt.Fprintln(os.Stderr, "warn:", w)
+	}
+	for _, h := range res.Hint {
+		fmt.Fprintln(os.Stderr, "hint:", h)
 	}
 }
 

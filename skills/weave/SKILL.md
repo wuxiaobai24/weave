@@ -20,15 +20,16 @@ weave stats                                  # 各 harness 的会话数、事件
 ## 沉淀
 
 ```
-weave wiki ls --prefix topics/
-weave wiki read topics/retry-scheme
+weave wiki ls --prefix topics/                # 列页；weave wiki read <path> 读正文
 weave wiki write topics/retry-scheme --file page.md --sources 44:120-160,51:88 --agent
 weave wiki patch topics/retry-scheme --replace "旧句" --with "新句" --base-hash <hash> --agent
 weave wiki links topics/retry-scheme
 ```
 
 `--sources` 是可回跳的证据：把你依据的 sid:seq 一起写下，读者点得回原文。
-`--agent` 只能改正文里 `<!-- weave:auto:start -->` 与 `<!-- weave:auto:end -->` 之间的区段。
+不带 `--sources` 的页面只能停在 `draft`（CLI 打 `warn: 无 sources，页面标为 draft（未验证）`，Web 带「未验证」徽章）；
+sources 全部合法才是 `published`，`--force-publish` 显式跳过，存量用 `weave wiki lint --fix` 降级。
+`--agent` 只能改 `<!-- weave:auto:start -->` 与 `<!-- weave:auto:end -->` 之间。
 
 ## 评审
 
@@ -55,5 +56,5 @@ weave msg read 12
 - 搜到内容要用 `weave show` 展开原文确认，不要凭记忆或摘要复述。
 - 写页面必须带 `--sources`；没有来源的论断不写进 wiki。
 - `weave send` 用来报告进展和捞出需要人拍板的选择，不用来给人派活。
-- 开工前不需要巡视收件箱，也不需要 `msg ls` 打卡；反馈跟着内容走（页面批注、评审批注）。
+- 开工前不需巡视收件箱，也不需要 `msg ls` 打卡；反馈跟着内容走（页面批注、评审批注）。
 - 提交计划或评审结论后不要自己开干，等明确的「做」再动手。

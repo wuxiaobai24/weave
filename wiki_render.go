@@ -133,6 +133,7 @@ type wikiPageView struct {
 	Path    string
 	Title   string
 	Status  string
+	Draft   bool
 	Updated string
 }
 
@@ -157,6 +158,7 @@ type wikiDetailPage struct {
 	Path      string
 	Title     string
 	Status    string
+	Draft     bool
 	Body      template.HTML
 	Updated   string
 	UpdatedBy string
@@ -172,6 +174,7 @@ type wikiLinkView struct {
 	Anchor string
 	Kind   string
 	Broken bool
+	Draft  bool
 }
 
 type wikiSourceView struct {

@@ -38,6 +38,12 @@ var ErrPageNotFound = errors.New("page not found")
 // ErrHumanRegion 表示这次写入会覆盖 auto 区之外的人写内容。
 var ErrHumanRegion = errors.New("human region protected")
 
+// PageStatusDraft / PageStatusPublished 是 pages.status 的两个取值。
+const (
+	PageStatusDraft     = "draft"
+	PageStatusPublished = "published"
+)
+
 // ConflictError 是 base_hash 不匹配时返回的冲突，对应 HTTP 409 语义。
 type ConflictError struct {
 	Path        string
@@ -89,6 +95,9 @@ type PageInfo struct {
 }
 
 // WriteOpts 是写入参数。
+//
+// 状态由 sources 决定：正文声明的 sources 全部通过校验才是 published，否则 draft；
+// Status 只能显式再降级为 draft，ForcePublish 显式跳过这条纪律、只留一条告警。
 type WriteOpts struct {
 	Path     string
 	Body     string
@@ -98,6 +107,8 @@ type WriteOpts struct {
 	Agent    bool
 	Force    bool
 	Message  string
+	// ForcePublish 允许无来源页面仍标 published。
+	ForcePublish bool
 	// Created 仅供内部 commit 生成 message，调用方不必填。
 	Created bool
 }
@@ -107,11 +118,13 @@ type WriteResult struct {
 	Path    string   `json:"path"`
 	Hash    string   `json:"hash"`
 	Title   string   `json:"title"`
+	Status  string   `json:"status"`
 	Commit  string   `json:"commit"`
 	Created bool     `json:"created"`
 	Links   int      `json:"links"`
 	Sources []string `json:"sources"`
 	Warn    []string `json:"warnings"`
+	Hint    []string `json:"hints"`
 }
 
 // Wiki 是 wiki 子系统的入口：磁盘 + git + 派生缓存。
@@ -192,13 +205,13 @@ func (w *Wiki) Read(p string) (Page, error) {
 		return Page{}, err
 	}
 	pg := Page{Path: np, Hash: HashBody(body), Body: body, Title: titleOf(body, np)}
-	pg.Status = "published"
+	pg.Status = PageStatusPublished
 	if w.DB != nil {
 		var title, status, at, by sql.NullString
 		err := w.DB.QueryRow(`SELECT title, status, updated_at, updated_by FROM pages WHERE path=?`, np).
 			Scan(&title, &status, &at, &by)
 		if err == nil {
-			pg.Status = orDefault(status.String, "published")
+			pg.Status = orDefault(status.String, PageStatusPublished)
 			pg.UpdatedAt, pg.UpdatedBy = at.String, by.String
 			if title.String != "" {
 				pg.Title = title.String
@@ -275,12 +288,12 @@ func (w *Wiki) List(prefix string) ([]PageInfo, error) {
 		if err != nil {
 			return err
 		}
-		it := PageInfo{Path: rel, Title: titleOf(string(body), rel), Hash: HashBody(string(body)), Status: "published"}
+		it := PageInfo{Path: rel, Title: titleOf(string(body), rel), Hash: HashBody(string(body)), Status: PageStatusPublished}
 		if w.DB != nil {
 			var title, status, at, by sql.NullString
 			if err := w.DB.QueryRow(`SELECT title, status, updated_at, updated_by FROM pages WHERE path=?`, rel).
 				Scan(&title, &status, &at, &by); err == nil {
-				it.Status = orDefault(status.String, "published")
+				it.Status = orDefault(status.String, PageStatusPublished)
 				it.UpdatedAt, it.UpdatedBy = at.String, by.String
 				if title.String != "" {
 					it.Title = title.String
@@ -335,9 +348,17 @@ func (w *Wiki) Write(o WriteOpts) (WriteResult, error) {
 		}
 	}
 	if exists && body == old {
+		srcs, brokenSrc := w.classifySources(body)
 		res.Hash, res.Title = curHash, titleOf(body, np)
-		res.Sources, _ = w.classifySources(body)
+		res.Sources = srcs
+		res.Status = pageStatus(o.Status, srcs, brokenSrc, o.ForcePublish)
 		res.Links = w.linkCount(np)
+		if res.Status == PageStatusDraft && w.storedStatus(np) == PageStatusPublished {
+			if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status}); err != nil {
+				return res, err
+			}
+		}
+		res.Warn, res.Hint = sourceNotes(res.Status, o.ForcePublish)
 		return res, nil
 	}
 	if err := w.commit(np, body, WriteOpts{Message: o.Message, Agent: o.Agent, Created: !exists}); err != nil {
@@ -348,19 +369,57 @@ func (w *Wiki) Write(o WriteOpts) (WriteResult, error) {
 	res.Title = titleOf(body, np)
 	srcs, brokenSrc := w.classifySources(body)
 	res.Sources = srcs
-	if err := w.reindex(np, body, srcs, brokenSrc, o); err != nil {
+	res.Status = pageStatus(o.Status, srcs, brokenSrc, o.ForcePublish)
+	if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status}); err != nil {
 		return res, err
 	}
 	res.Links = w.linkCount(np)
 	for _, s := range brokenSrc {
 		res.Warn = append(res.Warn, "broken-source: "+s)
 	}
+	warn, hint := sourceNotes(res.Status, o.ForcePublish)
+	res.Warn = append(res.Warn, warn...)
+	res.Hint = append(res.Hint, hint...)
 	for _, l := range w.linksOf(np, body) {
 		if _, err := os.Stat(w.abs(l.To)); err != nil {
 			res.Warn = append(res.Warn, "broken-link: "+l.To)
 		}
 	}
 	return res, nil
+}
+
+// pageStatus 定下这次写入该落什么状态。
+// 没有 sources、或有一条 sources 校验不过，就只能 draft；Status 可显式再降级为 draft，
+// ForcePublish 显式破例。
+func pageStatus(explicit string, srcs, broken []string, forcePublish bool) string {
+	if explicit == PageStatusDraft {
+		return PageStatusDraft
+	}
+	if forcePublish || verifiable(srcs, broken) {
+		return PageStatusPublished
+	}
+	return PageStatusDraft
+}
+
+// sourceNotes 把「为什么是 draft」和「怎么变回 published」分成告警与提示两行。
+func sourceNotes(status string, forcePublish bool) (warn, hint []string) {
+	if status != PageStatusPublished || forcePublish {
+		warn = append(warn, "无 sources，页面标为 draft（未验证）")
+		hint = append(hint, "加 --sources 44:120-160，或 --force-publish 显式承担风险")
+	}
+	return warn, hint
+}
+
+// storedStatus 读派生表里该页当前的状态；没有记录时按 published 处理。
+func (w *Wiki) storedStatus(p string) string {
+	if w.DB == nil {
+		return PageStatusPublished
+	}
+	var status sql.NullString
+	if err := w.DB.QueryRow(`SELECT status FROM pages WHERE path=?`, p).Scan(&status); err != nil {
+		return PageStatusPublished
+	}
+	return orDefault(status.String, PageStatusPublished)
 }
 
 // Patch 在现有正文上做一次文本替换。替换基于当前磁盘内容，因此不会丢人写的内容。
@@ -412,6 +471,68 @@ func (w *Wiki) Rebuild() (int, error) {
 		}
 	}
 	return len(items), nil
+}
+
+// LintReport 是 wiki lint 的清单与降级明细。
+type LintReport struct {
+	NoSources   []string `json:"no_sources"`
+	BrokenLinks []string `json:"broken_links"`
+	Orphans     []string `json:"orphans"`
+	Fixed       []string `json:"fixed"`
+}
+
+// Clean 报告三张清单是否全空。
+func (r LintReport) Clean() bool {
+	return len(r.NoSources)+len(r.BrokenLinks)+len(r.Orphans) == 0
+}
+
+// Lint 扫全库找无来源页、断链页与孤儿页。
+// fix 为真时把库里存着的 published 且无 sources 的页面降级为 draft，并记下清单。
+func (w *Wiki) Lint(fix bool) (LintReport, error) {
+	var rep LintReport
+	items, err := w.List("")
+	if err != nil {
+		return rep, err
+	}
+	for _, it := range items {
+		body, err := w.readFile(it.Path)
+		if err != nil {
+			return rep, err
+		}
+		srcs, broken := w.classifySources(body)
+		if len(srcs) == 0 {
+			rep.NoSources = append(rep.NoSources, it.Path)
+			if fix && w.storedStatus(it.Path) == PageStatusPublished {
+				if err := w.reindex(it.Path, body, srcs, broken, WriteOpts{Status: PageStatusDraft}); err != nil {
+					return rep, err
+				}
+				rep.Fixed = append(rep.Fixed, it.Path)
+			}
+		}
+		if missing := w.missingLinks(it.Path, body); len(missing) > 0 {
+			rep.BrokenLinks = append(rep.BrokenLinks, it.Path+" -> "+strings.Join(missing, ", "))
+		}
+		// 孤儿页只看入链：一页只要被别处引用着，就不算孤立。
+		back, err := w.Backlinks(it.Path)
+		if err != nil {
+			return rep, err
+		}
+		if len(back) == 0 {
+			rep.Orphans = append(rep.Orphans, it.Path)
+		}
+	}
+	return rep, nil
+}
+
+// missingLinks 返回该页指向但磁盘上不存在的目标。
+func (w *Wiki) missingLinks(p, body string) []string {
+	var out []string
+	for _, l := range w.linksOf(p, body) {
+		if _, err := os.Stat(w.abs(l.To)); err != nil {
+			out = append(out, l.To)
+		}
+	}
+	return out
 }
 
 // commit 落盘并按 author 提交。仓库不存在时先 git init。
@@ -489,10 +610,7 @@ func (w *Wiki) reindex(p, body string, srcs, brokenSrc []string, o WriteOpts) er
 		return nil
 	}
 	links := w.linksOf(p, body)
-	status := orDefault(o.Status, "published")
-	if status == "" {
-		status = "published"
-	}
+	status := orDefault(o.Status, PageStatusPublished)
 	sj, _ := json.Marshal(srcs)
 	bj, _ := json.Marshal(brokenSrc)
 	tx, err := w.DB.Begin()
@@ -615,6 +733,9 @@ func (w *Wiki) classifySources(body string) (all, broken []string) {
 	}
 	return all, broken
 }
+
+// verifiable 判断一页的 sources 能否支撑 published：至少一条，且全部校验通过。
+func verifiable(srcs, broken []string) bool { return len(srcs) > 0 && len(broken) == 0 }
 
 // scanSources 抽出去重后的 sources 列表。
 func scanSources(body string) []string {

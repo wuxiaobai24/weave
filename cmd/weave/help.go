@@ -22,11 +22,12 @@ var cmdUsages = []cmdUsage{
 	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose]", desc: "把本机会话增量推给 hub"},
 
 	{group: "wiki", name: "wiki read", use: "weave wiki read <path> [--section <h2>] [--json]", desc: "读一个页面，可只取某个二级标题下的小节"},
-	{group: "wiki", name: "wiki write", use: "weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--status draft] [--agent]", desc: "整页写入，带 --sources 与 --base-hash 冲突检测"},
+	{group: "wiki", name: "wiki write", use: "weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--force-publish] [--agent]", desc: "整页写入，带 --sources 与 --base-hash 冲突检测"},
 	{group: "wiki", name: "wiki patch", use: `weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--agent]`, desc: "按字面替换局部内容"},
 	{group: "wiki", name: "wiki links", use: "weave wiki links <path>", desc: "列出页面的出链、反链与断链"},
 	{group: "wiki", name: "wiki ls", use: "weave wiki ls [--prefix topics/] [--json]", desc: "列出全部页面"},
 	{group: "wiki", name: "wiki rebuild", use: "weave wiki rebuild", desc: "从 wiki 目录重建索引表"},
+	{group: "wiki", name: "wiki lint", use: "weave wiki lint [--fix]", desc: "列出无来源页 / 断链页 / 孤儿页，--fix 把无来源的 published 降为 draft"},
 
 	{group: "评审", name: "review open", use: "weave review open --repo /abs/path --range HEAD~1..HEAD | HEAD..WORKTREE [--json]", desc: "对某个 diff 范围开一条评审线"},
 	{group: "评审", name: "review show", use: "weave review show <id> [--json] [--out]", desc: "看一条评审的 diff 与全部批注"},
