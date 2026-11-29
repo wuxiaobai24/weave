@@ -13,6 +13,24 @@ go build -o weave ./cmd/weave
 
 `weave serve` 没给 `--token` 时会生成一个并打印到 stderr。数据目录优先级：`--data` > `$WEAVE_DATA` > `$HOME/.weave`。
 
+### 多 token 与作者署名
+
+`<data>/users.tsv`（权限 600）一行一条 `<token><TAB><author>`：
+
+```
+3f9a1c...c21	hank
+8d02b7...4be	pi-worker
+```
+
+表里有数据行时它是 hub 唯一的凭据来源：每个请求按 token 解出 author 并记进这次写入，
+表外的 token 一律 401（不降级成 human）。比较走 `crypto/subtle`。写入的 author 只取 token 映射，
+不接受请求体里的 `author` 字段；wiki 编辑的 git author 与 `updated_by`、批注的 `author`、
+收件箱回复的 `sender` 都走这一条。
+
+文件不存在时退回单 token 模式（`WEAVE_TOKEN` → `WEAVE_AUTHOR`，缺省 `human`），
+并在同一目录生成只有注释的 `users.tsv` 模板，不覆盖已有的。
+`weave send --from` 与 CLI 的 `WEAVE_AUTHOR` 仍是本地自报（CLI 不经过 hub）。
+
 ## 多机
 
 hub 收，edge 推，两端都只有一个二进制。
@@ -100,7 +118,17 @@ weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] 列出收到�
 weave msg read <id>                                                把某条消息标记为已读
 
 weave skill install [--all] [--dir <path>] [--dry-run]             把内置的 SKILL.md 装到各 harness 的技能目录
+weave artifact put <file> [--title T] [--session <id>|last|none] [--hub-base url] [--json]
+                                                                   把一个文件复制进产物库，打印可访问的 URL
+weave artifact ls [--session <id>] [--limit 50] [--json]           列出已上传的产物
+weave artifact show <id> [--json]                                  看一条产物的字段与磁盘位置
+weave artifact rm <id>                                             删掉一条产物与它的文件
 ```
+
+`artifact put` 的 `--session` 有三个取值：显式会话 id / `last` / `none`。
+`last`（缺省）先看 `$WEAVE_SESSION_ID`，否则取本机（`hostname`，可被 `WEAVE_MACHINE` 覆盖）
+与 `$WEAVE_HARNESS`（缺省 `pi`）下 `coalesce(ended_at, started_at)` 最新的那个会话；
+都拿不到就静默存 NULL，不报错。
 
 每个子命令的选项用 `weave <子命令> --help` 查，分组的用 `weave wiki --help`。
 
@@ -129,6 +157,7 @@ echo 'WEAVE_WEBHOOK=https://example.com/my-bot-hook' >> ~/.weave/weave.env
   raw/          edge 上传的原始 JSONL，raw/<machine>/<harness>/<sha1(path)[:12]>-<basename>，字节序列恒等于源文件
   wiki/         一份 git 仓库，页面正文的唯一真相；pages / wiki_links 是它的派生缓存
   token         systemd unit 读的 WEAVE_TOKEN，自己建
+  users.tsv     多 token → author 映射，一行 <token><TAB><author>，600；缺省时退回单 token 模式
   edge-state.json  edge 端的 (inode, size, offset) 位点，只在 edge 机器上有
 ```
 

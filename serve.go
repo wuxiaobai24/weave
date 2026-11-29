@@ -137,8 +137,6 @@ func isJSONContent(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(ct), "application/json")
 }
 
-// authorized 已并入 authenticate：/v1 的鉴权入口是 authenticate。
-
 func writeCORS(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")

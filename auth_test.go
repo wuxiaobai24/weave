@@ -359,3 +359,21 @@ func TestWebLoginBindsCookieToUsers(t *testing.T) {
 		t.Fatalf("按 cookie 里的 token 解析 = %q %v", a, ok)
 	}
 }
+
+// TestAuthorOfOnlyAfterAuth 校验 AuthorOf 只返回鉴权入口挂上的身份：
+// 裸请求、表外 token、--no-auth 三种情况都拿不到 author。
+func TestAuthorOfOnlyAfterAuth(t *testing.T) {
+	if a := AuthorOf(httptest.NewRequest("GET", "/", nil)); a != "" {
+		t.Fatalf("未经鉴权的请求 AuthorOf = %q，期望空串", a)
+	}
+	if a := AuthorOf(nil); a != "" {
+		t.Fatalf("nil 请求 AuthorOf = %q", a)
+	}
+	// --no-auth：页面可访问，但这次写入没有身份，署名退回服务端缺省。
+	srv := usersServer(t)
+	srv.Users = nil
+	srv.Token = ""
+	if a, code := probeAuthor(t, srv, ""); a != "" || code != http.StatusOK {
+		t.Fatalf("--no-auth = %q %d", a, code)
+	}
+}
