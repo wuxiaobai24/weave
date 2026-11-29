@@ -183,7 +183,7 @@ func artifactShow(args []string) error {
 	fmt.Printf("size:     %s (%d 字节)\n", weave.ArtifactSize(a.Size), a.Size)
 	fmt.Printf("sha256:   %s\n", a.SHA256)
 	fmt.Printf("session:  %s\n", sessionCell(a.SID))
-	fmt.Printf("created:  %s\n", a.CreatedAt)
+	fmt.Printf("created:  %s\n", formatTS(a.CreatedAt))
 	fmt.Printf("by:       %s\n", a.CreatedBy)
 	fmt.Printf("path:     %s\n", st.FilePath(a))
 	return nil

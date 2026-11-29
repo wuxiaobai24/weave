@@ -303,7 +303,7 @@ func reviewDone(args []string) error {
 func printReview(rv weave.Review) {
 	fmt.Printf("%s  round=%d  status=%s  verdict=%s\n", rv.ID, rv.Round, rv.Status, orDash(rv.Verdict))
 	fmt.Printf("target=%s/%s  author=%s\n", rv.TargetType, rv.TargetID, rv.Author)
-	fmt.Printf("created=%s  submitted=%s\n", rv.CreatedAt, orDash(rv.SubmittedAt))
+	fmt.Printf("created=%s  submitted=%s\n", formatTS(rv.CreatedAt), formatTS(orDash(rv.SubmittedAt)))
 	if rv.Summary != "" {
 		fmt.Printf("summary: %s\n", rv.Summary)
 	}
@@ -343,7 +343,7 @@ func writeReviewMD(data string, rv weave.Review) (string, error) {
 	fmt.Fprintf(&b, "# review %s\n\n", rv.ID)
 	fmt.Fprintf(&b, "- round: %d\n- status: %s\n- verdict: %s\n- author: %s\n",
 		rv.Round, rv.Status, orDash(rv.Verdict), rv.Author)
-	fmt.Fprintf(&b, "- created: %s\n- submitted: %s\n", rv.CreatedAt, orDash(rv.SubmittedAt))
+	fmt.Fprintf(&b, "- created: %s\n- submitted: %s\n", formatTS(rv.CreatedAt), formatTS(orDash(rv.SubmittedAt)))
 	if d := rv.Diff; d != nil {
 		fmt.Fprintf(&b, "- repo: %s\n- range: %s\n- base: %s\n- head: %s\n",
 			d.Repo, d.Range, d.BaseSHA, d.HeadSHA)

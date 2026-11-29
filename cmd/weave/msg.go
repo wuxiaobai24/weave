@@ -60,7 +60,7 @@ func cmdSend(args []string) error {
 		return encodeJSON(m)
 	}
 	fmt.Printf("库文件: %s\n", used)
-	fmt.Printf("sent %d  kind=%s  %s\n", m.ID, m.Kind, m.CreatedAt)
+	fmt.Printf("sent %d  kind=%s  %s\n", m.ID, m.Kind, formatTS(m.CreatedAt))
 	if m.RefPage != "" {
 		fmt.Printf("page=%s\n", m.RefPage)
 	}
@@ -120,7 +120,7 @@ func msgLs(args []string) error {
 		if !m.Unread() {
 			mark = "已读"
 		}
-		fmt.Printf("[%d] %s %s  %s  %s\n", m.ID, mark, m.Kind, m.Sender, weave.FormatTS(m.CreatedAt))
+		fmt.Printf("[%d] %s %s  %s  %s\n", m.ID, mark, m.Kind, m.Sender, formatTS(m.CreatedAt))
 		fmt.Printf("    %s\n", m.Body)
 		if m.RefPage != "" {
 			fmt.Printf("    page=%s\n", m.RefPage)

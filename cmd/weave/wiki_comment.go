@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wxb24/weave"
 )
@@ -264,9 +265,28 @@ func printComments(list []weave.WikiComment) {
 }
 
 // formatTS 把库里的 UTC 时间显示成本地「2026-11-29 14:02」。
+// 库内一律存 UTC，所有对外输出都经这里转到 time.Local；
+// 输出格式与 Web 侧 fmtTS 一致，两处打印同一时刻得到同一字符串。
 func formatTS(v string) string {
-	if len(v) >= 16 {
-		return v[:10] + " " + v[11:16]
+	if v == "" {
+		return ""
+	}
+	if d, ok := parseLocal(v); ok {
+		return d.Format("2006-01-02 15:04")
+	}
+	if len(v) > 16 {
+		return strings.ReplaceAll(v[:16], "T", " ")
 	}
 	return v
+}
+
+// parseLocal 把库里的时间串解成本地时间；两种写法都要认，缺时区一律按 UTC。
+func parseLocal(v string) (time.Time, bool) {
+	if d, err := time.Parse(time.RFC3339Nano, v); err == nil {
+		return d.Local(), true
+	}
+	if d, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", v, time.UTC); err == nil {
+		return d.Local(), true
+	}
+	return time.Time{}, false
 }

@@ -291,7 +291,11 @@ func comma(n int64) string {
 	return string(out)
 }
 
+// shortDate 把库里的 UTC 时间按 time.Local 取日期，跨零点时不会错到前一天。
 func shortDate(s string) string {
+	if d, ok := parseLocal(s); ok {
+		return d.Format("2006-01-02")
+	}
 	if len(s) >= 10 {
 		return s[:10]
 	}

@@ -286,6 +286,7 @@ func deriveTitle(events []Event, stem string) string {
 }
 
 // fmtTS 把库里的 ISO 时间渲染成本地时间；无法解析就原样截断。
+// 这是 Web 侧唯一的输出格式化入口，与 CLI 的 formatTS 保持同一输出格式。
 func fmtTS(v string) string {
 	if v == "" {
 		return ""
@@ -294,7 +295,7 @@ func fmtTS(v string) string {
 		return d.Local().Format("2006-01-02 15:04")
 	}
 	if d, err := time.Parse("2006-01-02T15:04:05.999999999", v); err == nil {
-		return d.Format("2006-01-02 15:04")
+		return d.Local().Format("2006-01-02 15:04")
 	}
 	if len(v) > 16 {
 		return strings.ReplaceAll(v[:16], "T", " ")
