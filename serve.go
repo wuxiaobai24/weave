@@ -2,7 +2,6 @@ package weave
 
 import (
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -21,11 +20,15 @@ const HandlerTimeout = 10 * time.Second
 // summaryRunes 是检索结果 text 摘要的字数上限。
 const summaryRunes = 300
 
-// Server 承载查询 API 与采集入口。Token 为空表示不鉴权。
+// Server 承载查询 API 与采集入口。Token 与 Users 都为空表示不鉴权。
 // Data 是数据目录（raw 归档所在），为空时 ingest 只写库不落盘。
 type Server struct {
-	DB    *sql.DB
-	Token string
+	DB *sql.DB
+	// Token 是单 token 模式下的凭据；Author 是它对应的署名，为空按 human。
+	Token  string
+	Author string
+	// Users 是 users.tsv 里的 token → author 映射；非空时覆盖 Token，表外凭据一律 401。
+	Users []User
 	Data  string
 	// Now 供测试替换时钟；为空时用 time.Now。
 	Now func() time.Time
@@ -67,10 +70,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.URL.Path != "/v1/health" && !s.authorized(r) {
+	author, ok := s.authenticate(r)
+	if !ok && r.URL.Path != "/v1/health" {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "missing or invalid bearer token")
 		return
 	}
+	// 鉴权通过后才把 author 挂进 context，下游写入接口只从 context 取署名。
+	r = withAuthor(r, author)
 	// 采集入口是写请求：/v1/ingest 按 Content-Type 分两种载荷，/v1/edge 升级成 WS。
 	// application/json 是「会话 + 事件」的结构化上传，其余按 edge 的原始字节分块。
 	if r.URL.Path == "/v1/ingest" {
@@ -131,19 +137,7 @@ func isJSONContent(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(ct), "application/json")
 }
 
-// authorized 校验 Authorization: Bearer <token>。
-func (s *Server) authorized(r *http.Request) bool {
-	if s.Token == "" {
-		return true
-	}
-	h := r.Header.Get("Authorization")
-	const prefix = "Bearer "
-	if !strings.HasPrefix(h, prefix) {
-		return false
-	}
-	got := strings.TrimSpace(h[len(prefix):])
-	return subtle.ConstantTimeCompare([]byte(got), []byte(s.Token)) == 1
-}
+// authorized 已并入 authenticate：/v1 的鉴权入口是 authenticate。
 
 func writeCORS(w http.ResponseWriter) {
 	h := w.Header()

@@ -61,25 +61,28 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 带 ?token=<有效令牌> 的访问视为一次登录：写 cookie 后跳回同一地址。
-	if v := r.URL.Query().Get("token"); v != "" && s.Token != "" && tokenEqual(v, s.Token) {
-		http.SetCookie(w, &http.Cookie{
-			Name: tokenCookie, Value: v, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
-		})
-		q := r.URL.Query()
-		q.Del("token")
-		target := safeNext(r.URL.Path)
-		if enc := q.Encode(); enc != "" {
-			target += "?" + enc
+	if v := r.URL.Query().Get("token"); v != "" && !s.noAuth() {
+		if _, ok := s.authorOfToken(v); ok {
+			http.SetCookie(w, &http.Cookie{
+				Name: tokenCookie, Value: v, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+			})
+			q := r.URL.Query()
+			q.Del("token")
+			target := safeNext(r.URL.Path)
+			if enc := q.Encode(); enc != "" {
+				target += "?" + enc
+			}
+			http.Redirect(w, r, target, http.StatusFound)
+			return
 		}
-		http.Redirect(w, r, target, http.StatusFound)
-		return
 	}
 
 	if r.URL.Path == "/login" {
 		s.handleWebLogin(w, r)
 		return
 	}
-	if !s.webAuthorized(r) {
+	author, ok := s.webAuthenticate(r)
+	if !ok {
 		next := safeNext(r.URL.Path)
 		if enc := r.URL.RawQuery; enc != "" {
 			next += "?" + enc
@@ -87,6 +90,7 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}
+	r = withAuthor(r, author)
 
 	ctx, cancel := context.WithTimeout(r.Context(), HandlerTimeout)
 	defer cancel()
@@ -160,18 +164,6 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// webAuthorized 校验 Web 访问：Bearer 头、weave_token cookie，或 --no-auth 模式。
-func (s *Server) webAuthorized(r *http.Request) bool {
-	if s.Token == "" {
-		return true
-	}
-	if s.authorized(r) {
-		return true
-	}
-	c, err := r.Cookie(tokenCookie)
-	return err == nil && tokenEqual(c.Value, s.Token)
-}
-
 // webSessionID 从 /s/{id} 里取出 id。
 func webSessionID(path string) (int64, bool) {
 	const prefix = "/s/"
@@ -199,7 +191,7 @@ func webSessionRawID(path string) (int64, bool) {
 }
 
 // webAuthed 标记本次请求已经通过 Web 鉴权，页面据此决定是否露出写入口。
-// 调用点都在 webAuthorized 之后，所以它等价于「这次请求能看页面」。
+// 调用点都在 webAuthenticate 之后，所以它等价于「这次请求能看页面」。
 func (s *Server) webAuthed() bool { return true }
 
 // pageCommon 是每个页面都有的字段：shell 的标题、搜索框、侧栏与页脚。
@@ -862,13 +854,24 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		next = safeNext(strings.TrimSpace(r.PostFormValue("next")))
-		if s.Token == "" || tokenEqual(strings.TrimSpace(r.PostFormValue("token")), s.Token) {
+		if s.noAuth() {
 			http.SetCookie(w, &http.Cookie{
-				Name: tokenCookie, Value: s.Token, Path: "/", HttpOnly: true,
+				Name: tokenCookie, Value: "", Path: "/", HttpOnly: true,
 				SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
 			})
 			http.Redirect(w, r, next, http.StatusSeeOther)
 			return
+		}
+		// cookie 里存登录用的 token 本身，每次请求按表重新查 author。
+		if tok := strings.TrimSpace(r.PostFormValue("token")); tok != "" {
+			if _, ok := s.authorOfToken(tok); ok {
+				http.SetCookie(w, &http.Cookie{
+					Name: tokenCookie, Value: tok, Path: "/", HttpOnly: true,
+					SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
+				})
+				http.Redirect(w, r, next, http.StatusSeeOther)
+				return
+			}
 		}
 		s.render(w, http.StatusUnauthorized, webTmplLogin, loginPage{
 			pageCommon: loginCommon(r, "weave "+Version),

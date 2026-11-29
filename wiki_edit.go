@@ -40,8 +40,12 @@ type wikiConflictPage struct {
 	EditURL     string
 }
 
-// humanAuthor 取网页编辑的署名：$WEAVE_AUTHOR，缺省 weave:human。
-func humanAuthor() string {
+// webHumanAuthor 是网页编辑的署名：优先取 token 映射出的身份，
+// 退回 $WEAVE_AUTHOR，再退回 weave:human。
+func webHumanAuthor(r *http.Request) string {
+	if a := AuthorOf(r); a != "" {
+		return a
+	}
 	if a := strings.TrimSpace(os.Getenv("WEAVE_AUTHOR")); a != "" {
 		return a
 	}
@@ -99,7 +103,7 @@ func (s *Server) handleWikiEditPost(ctx context.Context, w http.ResponseWriter, 
 	next, err := wk.Write(WriteOpts{
 		Path: pg.Path, BaseHash: baseHash,
 		// auto 区块内的文字取磁盘版本，区块外取提交的版本；HTTP 上的人写就是整页落盘。
-		Body: keepAutoRegion(pg.Body, body), Author: humanAuthor(),
+		Body: keepAutoRegion(pg.Body, body), Author: webHumanAuthor(r),
 		Status: pg.Status, ForcePublish: pg.Status != PageStatusDraft, Force: true,
 	})
 	if err != nil {

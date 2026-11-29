@@ -60,7 +60,8 @@ func (s *WikiCommentStore) now() string {
 	return t.UTC().Format(tsLayout)
 }
 
-// author 取作者名，缺省 human。
+// author 取作者名：优先 store 上绑定的（来自 token 映射），没有则退回 $WEAVE_AUTHOR 与 human。
+// Web 与 /v1 的写入都会把 author 填进 Author，所以这条回退只对 CLI 生效。
 func (s *WikiCommentStore) author() string {
 	if a := strings.TrimSpace(s.Author); a != "" {
 		return a

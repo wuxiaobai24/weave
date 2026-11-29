@@ -7,7 +7,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -309,7 +308,7 @@ func (s *Server) handleWikiCommentPost(ctx context.Context, w http.ResponseWrite
 		s.renderError(ctx, w, http.StatusBadRequest, "这个锚点在页面上不存在，请刷新页面重试")
 		return
 	}
-	c, err := s.wikiComments().Add(WikiComment{
+	c, err := s.wikiCommentsWith(r).Add(WikiComment{
 		Path: pg.Path, Anchor: block.Anchor, Quote: block.Quote,
 		Body: form.Get("body"), ParentID: parseID(form.Get("parent")),
 	})
@@ -357,9 +356,16 @@ func sourceHref(sid int64, seq int) string {
 		"?seq=" + strconv.Itoa(seq) + "#e" + strconv.Itoa(seq)
 }
 
-// wikiComments 返回绑定当前库的批注 store。
+// wikiComments 返回绑定当前库的批注 store。Author 留空，由调用方按请求身份补上。
 func (s *Server) wikiComments() *WikiCommentStore {
-	return &WikiCommentStore{DB: s.DB, Author: os.Getenv("WEAVE_AUTHOR"), Now: s.Now}
+	return &WikiCommentStore{DB: s.DB, Now: s.Now}
+}
+
+// wikiCommentsWith 按本次请求的身份构造批注 store：写入的 author 只来自 token 映射。
+func (s *Server) wikiCommentsWith(r *http.Request) *WikiCommentStore {
+	st := s.wikiComments()
+	st.Author = AuthorOf(r)
+	return st
 }
 
 // parseID 把表单里的 id 解成 int64，空串与非法值都当 0。
