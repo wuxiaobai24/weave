@@ -91,6 +91,8 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
 .tl-item:hover{background:var(--panel2)}
 .row .t{color:var(--dim);font-size:12px;white-space:nowrap}
 .row .title{overflow-wrap:anywhere;min-width:0}
+.row .title a{color:var(--ink)}
+.row .title a:hover{color:var(--accent);text-decoration:underline}
 .row .title .sub{color:var(--dim);font-size:12px}
 .row .right{text-align:right;color:var(--dim);font-size:12px;white-space:nowrap}
 .tag{
