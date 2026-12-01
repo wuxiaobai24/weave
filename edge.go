@@ -86,6 +86,8 @@ type edgeFileState struct {
 type edgeState struct {
 	Machine string                    `json:"machine"`
 	Files   map[string]*edgeFileState `json:"files"`
+	// Projects 是项目白名单的持久化位置：--project 首次给一次就够，之后可省略。
+	Projects []string `json:"projects,omitempty"`
 }
 
 // ingestResponse 是 hub 对一段上传的答复。
@@ -110,10 +112,25 @@ type Edge struct {
 	HTTP     *http.Client
 
 	state     edgeState
+	projects  ProjectWhitelist
+	cwdMemo   *cwdMemo
 	ingestURL string
 	statePath string
 	// saveMu 让收尾时的保存与主循环的保存不会互相覆盖。
 	saveMu sync.Mutex
+}
+
+// SetProjects 用 --project 的值替换白名单并立刻写进状态文件。
+// 必须在 init 之后调用：loadState 会把状态里的旧值读回来，先设会被它覆盖。
+func (e *Edge) SetProjects(paths []string) {
+	e.state.Projects = ParseProjectPaths(e.Home, paths)
+	e.projects = ParseProjectPaths(e.Home, e.state.Projects)
+	e.saveState()
+}
+
+// Init 是 init 的公开形式，给需要在 Run 之前改采集配置的调用方用。
+func (e *Edge) Init() error {
+	return e.init()
 }
 
 // Run 启动保活与上传两个循环，直到 ctx 取消。返回前会把状态落盘。
@@ -174,7 +191,11 @@ func (e *Edge) init() error {
 	}
 	e.ingestURL = u
 	e.statePath = filepath.Join(e.Home, edgeStateRel)
-	return e.loadState()
+	if err := e.loadState(); err != nil {
+		return err
+	}
+	e.projects = ParseProjectPaths(e.Home, e.state.Projects)
+	return nil
 }
 
 // ingestURL 由 hub 地址推出 HTTP 采集地址，edgeWSURL 推出 WS 保活地址。
@@ -296,6 +317,9 @@ func (e *Edge) scanOnce(ctx context.Context) (int, error) {
 	for _, f := range files {
 		if err := ctx.Err(); err != nil {
 			return n, err
+		}
+		if !e.Allow(f.Path, f.Harness) {
+			continue
 		}
 		ok, err := e.syncFile(ctx, f)
 		if err != nil {

@@ -259,7 +259,7 @@ func TestWALMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"id", "sid", "machine", "harness", "native_id", "title", "cwd", "model",
-		"started_at", "ended_at", "n_msg", "src_path", "src_mtime", "src_size"}
+		"started_at", "ended_at", "n_msg", "src_path", "src_mtime", "src_size", "events_fp"}
 	if strings.Join(cols, ",") != strings.Join(want, ",") {
 		t.Fatalf("sessions cols = %v", cols)
 	}

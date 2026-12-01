@@ -205,8 +205,10 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Init 执行 DDL。
+// Init 执行 DDL，并补齐 DDL 里无法表达的老库列。
 func Init(db *sql.DB) error {
-	_, err := db.Exec(DDL)
-	return err
+	if _, err := db.Exec(DDL); err != nil {
+		return err
+	}
+	return migrateIndexAdditions(db)
 }
