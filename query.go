@@ -67,6 +67,9 @@ type Totals struct {
 	Events   int
 }
 
+// SortRecent 是「按时间倒序」的排序值；SearchOpts.Sort 留空表示按相关性排。
+const SortRecent = "recent"
+
 // SearchOpts 是检索条件。
 type SearchOpts struct {
 	Query   string
@@ -76,6 +79,7 @@ type SearchOpts struct {
 	Harness string
 	Kind    string
 	Since   string // 已归一成 tsLayout 的 UTC 下界，空表示不限
+	Sort    string // 空按相关性（走 FTS 时即 bm25），SortRecent 按时间倒序
 }
 
 // buildSearch 拼出 Search / SearchTotal 共用的 FROM ... WHERE 与参数。
@@ -84,14 +88,27 @@ func buildSearch(o SearchOpts) (string, []any) {
 		sb   strings.Builder
 		args []any
 	)
-	if runeLen(o.Query) >= 3 {
+	long, short := ftsTerms(o.Query)
+	if len(long) == 0 && len(short) == 0 {
+		// 空白查询不匹配任何行，不能退化成全表。
+		return `FROM events e JOIN sessions s ON s.id=e.sid WHERE 0`, nil
+	}
+	if len(long) > 0 {
 		sb.WriteString(`FROM events_fts f JOIN events e ON e.rowid=f.rowid JOIN sessions s ON s.id=e.sid
 			WHERE events_fts MATCH ?`)
 		args = append(args, ftsQuery(o.Query))
+		// 短词切不出 trigram，不能进 MATCH，改用 LIKE 作为附加约束，否则会被默默丢掉。
+		for _, w := range short {
+			sb.WriteString(` AND e.text LIKE ? ESCAPE '\'`)
+			args = append(args, likePattern(w))
+		}
 	} else {
-		sb.WriteString(`FROM events e JOIN sessions s ON s.id=e.sid
-			WHERE e.text LIKE ?`)
-		args = append(args, "%"+o.Query+"%")
+		// 一个词都切不出 trigram（如两字中文），只能全表 LIKE；多个词仍按 AND 收敛。
+		sb.WriteString(`FROM events e JOIN sessions s ON s.id=e.sid WHERE 1=1`)
+		for _, w := range short {
+			sb.WriteString(` AND e.text LIKE ? ESCAPE '\'`)
+			args = append(args, likePattern(w))
+		}
 	}
 	if o.Machine != "" {
 		sb.WriteString(" AND s.machine=?")
@@ -112,6 +129,12 @@ func buildSearch(o SearchOpts) (string, []any) {
 	return sb.String(), args
 }
 
+// useFTS 判断该走 FTS 还是 LIKE：trigram 少于 3 个字符切不出词，只能全表 LIKE。
+func useFTS(q string) bool {
+	long, _ := ftsTerms(q)
+	return len(long) > 0
+}
+
 // Search 走 FTS5 trigram；query 短于 3 个字符时 trigram 无法切分，退化成 LIKE。
 func Search(db *sql.DB, o SearchOpts) ([]Hit, error) {
 	return SearchContext(context.Background(), db, o)
@@ -125,7 +148,13 @@ func SearchContext(ctx context.Context, db *sql.DB, o SearchOpts) ([]Hit, error)
 		COALESCE(s.title,''), e.role, e.kind, COALESCE(e.tool,''), COALESCE(e.line,0),
 		e.text, COALESCE(s.src_path,'') `)
 	sb.WriteString(from)
-	sb.WriteString(" ORDER BY e.ts DESC, s.id, e.seq LIMIT ? OFFSET ?")
+	// bm25 越小越相关，正序即最相关在前；同分时再按时间倒序，保证翻页次序稳定。
+	// LIKE 分支没有 bm25 可用，只能按时间倒序。
+	if useFTS(o.Query) && o.Sort != SortRecent {
+		sb.WriteString(" ORDER BY bm25(events_fts), e.ts DESC, s.id, e.seq LIMIT ? OFFSET ?")
+	} else {
+		sb.WriteString(" ORDER BY e.ts DESC, s.id, e.seq LIMIT ? OFFSET ?")
+	}
 	args = append(args, o.Limit, o.Offset)
 
 	rows, err := db.QueryContext(ctx, sb.String(), args...)
@@ -145,9 +174,39 @@ func SearchContext(ctx context.Context, db *sql.DB, o SearchOpts) ([]Hit, error)
 	return hits, rows.Err()
 }
 
-// ftsQuery 把用户输入包成一个 trigram 短语，避免特殊字符被当成 FTS 语法。
+// ftsTerms 把查询按空白拆成两类：trigram 能切的词（至少 3 个字符）与切不出的短词。
+// 中文整句一般不空格，拆出来的就是一个长词，仍是完整的子串语义。
+func ftsTerms(q string) (long, short []string) {
+	for _, f := range strings.Fields(q) {
+		if runeLen(f) >= 3 {
+			long = append(long, f)
+		} else {
+			short = append(short, f)
+		}
+	}
+	return long, short
+}
+
+// ftsQuery 把每个词各包成一个 trigram 短语并用 AND 连接。整串包一个短语要求各词
+// 严格相邻，多词查询召回会被砍掉大半；逐词包引号同样能挡住 AND/OR/NOT/NEAR/* 被当成语法。
+// 返回空串表示没有能走 MATCH 的词。
 func ftsQuery(q string) string {
-	return `"` + strings.ReplaceAll(q, `"`, `""`) + `"`
+	long, _ := ftsTerms(q)
+	if len(long) == 0 {
+		return ""
+	}
+	terms := make([]string, 0, len(long))
+	for _, f := range long {
+		// 短语内双引号写成两个双引号。
+		terms = append(terms, `"`+strings.ReplaceAll(f, `"`, `""`)+`"`)
+	}
+	return strings.Join(terms, " AND ")
+}
+
+// likePattern 造 LIKE 模式，转义通配符，避免用户输入的 % 与 _ 扩大匹配范围。
+func likePattern(s string) string {
+	r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	return "%" + r.Replace(s) + "%"
 }
 
 // Context 是 show 的输出：命中事件与前后各 radius 条。
@@ -221,15 +280,19 @@ func Snippet(text, q string, width int) string {
 	runes := []rune(text)
 	lowRunes := []rune(strings.ToLower(text))
 	qr := []rune(strings.ToLower(q))
-	i := indexRunes(lowRunes, qr)
+	i, n := indexRunes(lowRunes, qr), len(qr)
 	if i < 0 {
-		i = 0
+		// 多词查询命中各词而非整串，退到最早出现的那个词，别把摘要截到开头。
+		i, n = earliestTermRunes(lowRunes, q)
+	}
+	if i < 0 {
+		i, n = 0, 0
 	}
 	a := i - width
 	if a < 0 {
 		a = 0
 	}
-	b := i + len(qr) + width
+	b := i + n + width
 	if b > len(runes) {
 		b = len(runes)
 	}
@@ -241,6 +304,18 @@ func Snippet(text, q string, width int) string {
 		s += "…"
 	}
 	return s
+}
+
+// earliestTermRunes 返回 q 按空白切开的各词中，最早出现在 hay 的位置与该词字符数。
+func earliestTermRunes(hay []rune, q string) (int, int) {
+	best, bestLen := -1, 0
+	for _, f := range strings.Fields(strings.ToLower(q)) {
+		r := []rune(f)
+		if i := indexRunes(hay, r); i >= 0 && (best < 0 || i < best) {
+			best, bestLen = i, len(r)
+		}
+	}
+	return best, bestLen
 }
 
 // indexRunes 在 hay 里找 needle 的字符下标。
