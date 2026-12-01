@@ -53,6 +53,13 @@ var cmdUsages = []cmdUsage{
 	{group: "评审", name: "review reply", use: "weave review reply <id> --comment cid --status resolved --note \"已改\"", desc: "回复某条批注并标记 resolved"},
 	{group: "评审", name: "review done", use: "weave review done <id>", desc: "收尾一条评审"},
 
+	{group: "闸门", name: "gate open", use: "weave gate open <file>|--file - [--title T] [--kind plan|doc] [--ttl 30m] [--session <id>] [--json]", desc: "提交一份等人决定的计划或文档，建一条 pending 闸门"},
+	{group: "闸门", name: "gate ls", use: "weave gate ls [--status pending|approved|annotated|dismissed|expired] [--limit 20] [--json]", desc: "按时间倒序列出闸门"},
+	{group: "闸门", name: "gate show", use: "weave gate show <id> [--json]", desc: "看一条闸门的正文、决定与全部批注"},
+	{group: "闸门", name: "gate wait", use: "weave gate wait <id> [--json] [--timeout 10m] [--result-file <path>]", desc: "阻塞等人决定；退出码 0=通过 1=没批准 2=闸门自身失败（含超时）"},
+	{group: "闸门", name: "gate decide", use: `weave gate decide <id> --approve|--annotate|--dismiss [--note "…"]`, desc: "在命令行上做决定，与 Web 上的三个按钮等价"},
+	{group: "闸门", name: "gate comment", use: `weave gate comment <id> --anchor <a> --quote "…" --body "…"`, desc: "给被审正文的一个段落留批注"},
+
 	{group: "消息", name: "send", use: `weave send "<body>" [--action] [--page <path>] [--session <id>] [--no-webhook] [--json] [--data dir]`, desc: "从 agent 侧给人发一条消息，--action 表示需要人拍板；设 `WEAVE_WEBHOOK` 时同时 POST 一份 JSON"},
 	{group: "消息", name: "msg ls", use: "weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] [--data dir]", desc: "列出收到的消息"},
 	{group: "消息", name: "msg read", use: "weave msg read <id> [--data dir]", desc: "把某条消息标记为已读"},
@@ -61,10 +68,10 @@ var cmdUsages = []cmdUsage{
 }
 
 // groupTitles 是 usage 里各分组的标题。
-var groupTitles = map[string]string{"": "会话索引", "产物": "产物", "wiki": "wiki", "评审": "评审", "消息": "消息", "skill": "skill"}
+var groupTitles = map[string]string{"": "会话索引", "产物": "产物", "wiki": "wiki", "评审": "评审", "闸门": "闸门", "消息": "消息", "skill": "skill"}
 
 // groupCmds 是各组在命令行里的前缀，用于拼「选项用 X <子命令> --help 查」。
-var groupCmds = map[string]string{"": "weave", "产物": "weave artifact", "wiki": "weave wiki", "评审": "weave review", "消息": "weave msg", "skill": "weave skill"}
+var groupCmds = map[string]string{"": "weave", "产物": "weave artifact", "wiki": "weave wiki", "评审": "weave review", "闸门": "weave gate", "消息": "weave msg", "skill": "weave skill"}
 
 // lookupUsage 按子命令名查用法行；找不到时返回空。
 func lookupUsage(name string) (cmdUsage, bool) {

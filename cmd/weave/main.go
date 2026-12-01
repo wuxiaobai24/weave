@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -52,6 +53,8 @@ func main() {
 		err = cmdSkill(args)
 	case "artifact":
 		err = cmdArtifact(args)
+	case "gate":
+		err = cmdGate(args)
 	case "export":
 		err = cmdExport(args)
 	case "--version", "version":
@@ -72,6 +75,14 @@ func main() {
 		os.Exit(2)
 	}
 	if err != nil {
+		var ec *exitCodeError
+		if errors.As(err, &ec) {
+			// 闸门的 wait 自己定退出码：1 表示人没批准，不补打 stderr。
+			if msg := err.Error(); msg != "" {
+				fmt.Fprintln(os.Stderr, "weave:", msg)
+			}
+			os.Exit(ec.Code)
+		}
 		fmt.Fprintln(os.Stderr, "weave:", err)
 		os.Exit(1)
 	}
@@ -80,7 +91,7 @@ func main() {
 // usage 打印全部子命令。正常查帮助写 stdout，用法错误写 stderr。
 func usage(w io.Writer) {
 	fmt.Fprint(w, "weave — 多机多 harness 的 agent 会话索引\n\n每个子命令下面一句话说明它做什么。\n\n")
-	for i, g := range []string{"", "产物", "wiki", "评审", "消息", "skill"} {
+	for i, g := range []string{"", "产物", "wiki", "评审", "闸门", "消息", "skill"} {
 		if i > 0 {
 			fmt.Fprint(w, "\n")
 		}
