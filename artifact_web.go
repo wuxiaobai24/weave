@@ -56,6 +56,7 @@ func newArtifactView(a Artifact) artifactView {
 
 // handleArtifact 输出 /a/{id}：按 mime 返回文件本体，带沙箱 CSP 与 nosniff。
 // `?download=1` 改成 attachment，强制下载原件。
+// 带 `?t=<签名令牌>` 时不要求登录，鉴权在 serveWeb 的 /a/ 接线处完成。
 func (s *Server) handleArtifact(ctx context.Context, w http.ResponseWriter, r *http.Request, id int64) {
 	as := s.artifacts()
 	a, err := as.ByID(ctx, id)
