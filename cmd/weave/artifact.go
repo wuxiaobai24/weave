@@ -13,17 +13,19 @@ import (
 // defaultHubBase 是 put 打印 URL 时的缺省前缀，与 serve 的默认监听地址一致。
 const defaultHubBase = "http://127.0.0.1:18080"
 
-// cmdArtifact 是 `weave artifact <put|ls|show|rm>` 的入口。
+// cmdArtifact 是 `weave artifact <put|sign|ls|show|rm>` 的入口。
 func cmdArtifact(args []string) error {
 	if subcommandHelp("artifact", args) {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave artifact <put|ls|show|rm> ...")
+		return fmt.Errorf("用法: weave artifact <put|sign|ls|show|rm> ...")
 	}
 	switch args[0] {
 	case "put":
 		return artifactPut(args[1:])
+	case "sign":
+		return artifactSign(args[1:])
 	case "ls":
 		return artifactLs(args[1:])
 	case "show":

@@ -81,6 +81,19 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		s.handleWebLogin(w, r)
 		return
 	}
+	// /a/{id} 是签名链接唯一放行的读路径：带 t 且校验通过时不要求登录，
+	// 其余 Web 路径照旧要登录。写入口不看 t，见 signed_url.go 的说明。
+	if id, ok := artifactPath(r.URL.Path); ok && signedToken(r) != "" {
+		allowed, why := s.artifactAccessible(r, id)
+		ctx, cancel := context.WithTimeout(r.Context(), HandlerTimeout)
+		defer cancel()
+		if !allowed {
+			s.renderError(ctx, w, http.StatusForbidden, why)
+			return
+		}
+		s.handleArtifact(ctx, w, r, id)
+		return
+	}
 	author, ok := s.webAuthenticate(r)
 	if !ok {
 		next := safeNext(r.URL.Path)
