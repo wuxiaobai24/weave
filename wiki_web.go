@@ -29,13 +29,17 @@ const (
 	wikiDeleteSuffix  = "/delete"
 )
 
+// wikiConfirmSuffix 是「确认结论」的写入口后缀。
+// 与 publish 相邻但不共用后缀：发布说的是「有出处」，确认说的是「人已核过」。
+const wikiConfirmSuffix = "/confirm"
+
 // isWikiAction 判断 POST 是否打在写入口上。
 // 编辑入口的 GET 与 POST 同路径，后缀都算写入口，POST 由 wikiEditPath 单独认。
 func isWikiAction(p string) bool {
 	if !strings.HasPrefix(p, wikiURLPrefix+"/") {
 		return false
 	}
-	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiRenameSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiRenameSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiConfirmSuffix, wikiEditSuffix} {
 		if strings.HasSuffix(p, suf) {
 			return true
 		}
@@ -45,7 +49,7 @@ func isWikiAction(p string) bool {
 
 // wikiPageOf 剥掉写入口后缀，返回页面路径。
 func wikiPageOf(p string) string {
-	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiRenameSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiEditSuffix} {
+	for _, suf := range []string{wikiCommentSuffix, wikiResolveSuffix, wikiRenameSuffix, wikiPublishSuffix, wikiDeleteSuffix, wikiConfirmSuffix, wikiEditSuffix} {
 		if strings.HasSuffix(p, suf) {
 			return strings.TrimSuffix(p, suf)
 		}
@@ -187,6 +191,17 @@ func (s *Server) handleWikiDelete(ctx context.Context, w http.ResponseWriter, r 
 	http.Redirect(w, r, wikiURLPrefix, http.StatusFound)
 }
 
+// handleWikiConfirm 记下「人已确认这条结论」，302 回原页面。
+// 拒绝确认的条件在 Wiki.Confirm 里：draft 页、或有已漂移的强引用。
+func (s *Server) handleWikiConfirm(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
+	res, err := s.wiki().Confirm(p, AuthorOf(r))
+	if err != nil {
+		s.renderError(ctx, w, http.StatusConflict, "确认 "+p+" 失败: "+err.Error())
+		return
+	}
+	http.Redirect(w, r, wikiURLPrefix+"/"+res.Path, http.StatusFound)
+}
+
 // handleWikiPage 渲染 `/wiki/{path}`：正文 + 右侧反链 + sources 列表。
 func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *http.Request, p string) {
 	wk := s.wiki()
@@ -215,19 +230,23 @@ func (s *Server) handleWikiPage(ctx context.Context, w http.ResponseWriter, r *h
 	for _, l := range pg.Links {
 		v.Links = append(v.Links, wikiLinkView{Path: l.To, Anchor: l.Anchor, Kind: l.Kind, Broken: l.Broken})
 	}
-	broken := map[string]bool{}
-	for _, b := range pg.Broken {
-		broken[b] = true
-	}
-	for _, src := range pg.Sources {
-		sv := wikiSourceView{Ref: src, Broken: broken[src]}
-		if sid, from, _, ok := parseSourceRef(src); ok {
+	for _, src := range pg.Refs {
+		sv := wikiSourceView{Ref: src.Ref, Broken: src.State == RefBroken, Drifted: src.State == RefDrifted,
+			Weak: src.State == RefWeak}
+		if sid, from, _, _, ok := parseSourceRef(src.Ref); ok {
 			sv.SID, sv.Seq = sid, from
 			sv.HasTarget = true
 			sv.Href = sourceHref(sid, from)
 		}
 		v.Sources = append(v.Sources, sv)
+		// 顶部只摆第一条漂移的具体说明：多条时 sources 区块里逐条都标了。
+		if sv.Drifted && v.DriftWarn == "" {
+			v.DriftWarn = driftNote(src.Ref)
+		}
 	}
+	// 确认戳只在 published 页面上有意义：draft 页还没到「人可以认可」这一步。
+	v.ConfirmedAt, v.ConfirmedBy = fmtTS(pg.ConfirmedAt), pg.ConfirmedBy
+	v.Unconfirmed = pg.Status == PageStatusPublished && pg.ConfirmedAt == ""
 	s.WikiCommentsInto(&v, pg)
 	s.render(w, http.StatusOK, webTmplWikiPage, v)
 }
@@ -393,8 +412,8 @@ func (w *Wiki) pageIsDraft(p string) bool {
 	if w.storedStatus(p) == PageStatusDraft {
 		return true
 	}
-	srcs, broken := w.classifySources(body)
-	return !verifiable(srcs, broken)
+	_, refs := w.classifySources(body)
+	return !verifiable(refs)
 }
 
 // handleWikiRename 收 POST /wiki/{path}/rename，CSRF 已由 serveWeb 校过。

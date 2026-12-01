@@ -235,10 +235,10 @@ func openDB(path string, lh *LockHandle) (*sql.DB, error) {
 	return db, nil
 }
 
-// Init 执行 DDL，并补齐 DDL 里无法表达的老库列。
+// Init 建表后跑一遍迁移：DDL 只用 CREATE TABLE IF NOT EXISTS，新列与数据回填都靠 migrate。
 func Init(db *sql.DB) error {
 	if _, err := db.Exec(DDL); err != nil {
 		return err
 	}
-	return migrateIndexAdditions(db)
+	return migrate(db)
 }

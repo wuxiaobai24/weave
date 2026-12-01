@@ -849,10 +849,11 @@ const wikiPageTmpl = `{{define "body"}}
 <div>
 <div class="whead">
 <h1>{{.Title}}</h1>
-{{if .LoggedIn}}<div class="pacts"><a href="{{.PageURL}}/edit">编辑</a>{{if .Draft}}<form method="post" action="{{.PageURL}}/publish" data-confirm="发布后这一页会从待确认列表里消失，继续？"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">发布</button></form>{{end}}<form method="post" action="{{.PageURL}}/delete" data-confirm="删除后文件与内容会从 wiki 仓库里移除，继续？"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="del">删除</button></form>{{with .HistoryURL}}<a class="hist" href="{{.}}">历史 →</a>{{end}}</div>{{else}}{{with .HistoryURL}}<div class="pacts"><a class="hist" href="{{.}}">历史 →</a></div>{{end}}{{end}}
+{{if .LoggedIn}}<div class="pacts"><a href="{{.PageURL}}/edit">编辑</a>{{if .Draft}}<form method="post" action="{{.PageURL}}/publish" data-confirm="发布后这一页会从待确认列表里消失，继续？"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">发布</button></form>{{end}}{{if not .Draft}}{{if not .ConfirmedAt}}<form method="post" action="{{.PageURL}}/confirm" data-confirm="确认后表示你已经核对过这一页的结论，继续？"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">确认结论</button></form>{{end}}{{end}}<form method="post" action="{{.PageURL}}/delete" data-confirm="删除后文件与内容会从 wiki 仓库里移除，继续？"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" class="del">删除</button></form>{{with .HistoryURL}}<a class="hist" href="{{.}}">历史 →</a>{{end}}</div>{{else}}{{with .HistoryURL}}<div class="pacts"><a class="hist" href="{{.}}">历史 →</a></div>{{end}}{{end}}
 </div>
-<p class="muted"><span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
+<p class="muted"><span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>{{if .Unconfirmed}}<span class="tag draft">未确认</span>{{end}}{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}{{if .ConfirmedAt}} · 已由 {{.ConfirmedBy}} 于 {{.ConfirmedAt}} 确认{{end}}</p>
 {{if .Draft}}<p class="unverified">此页未标注来源，结论未经对话验证。</p>{{end}}
+{{with .DriftWarn}}<p class="unverified">来源已漂移：{{.}}。这一页的结论可能已经不对，需要对照原文重新核一遍。</p>{{end}}
 <article class="box md">{{.Body}}</article>
 {{if .LoggedIn}}<script nonce="{{.Nonce}}">
 (function(){
@@ -937,7 +938,7 @@ const wikiPageTmpl = `{{define "body"}}
 {{with .Sources}}<section class="blk box" id="sources">
   <h2>来源会话 · {{len .}}</h2>
   <ul>
-{{range .}}    <li>{{if .HasTarget}}<a href="{{.Href}}">{{.Ref}}</a>{{else}}{{.Ref}}{{end}}{{if .Broken}} <span class="n">broken-source</span>{{end}}</li>
+{{range .}}    <li>{{if .HasTarget}}<a href="{{.Href}}">{{.Ref}}</a>{{else}}{{.Ref}}{{end}}{{if .Broken}} <span class="n">broken-source</span>{{end}}{{if .Drifted}} <span class="n">fingerprint-mismatch 来源内容已变</span>{{end}}{{if .Weak}} <span class="n">未绑定内容指纹，可能已漂移</span>{{end}}</li>
 {{end}}  </ul>
 </section>
 {{end}}</div>

@@ -323,3 +323,136 @@ func TestDbPathFollowsDataDir(t *testing.T) {
 		t.Fatalf("DbPath 与 DataDir 不一致: %q vs %q", DbPath(""), DataDir(""))
 	}
 }
+
+// TestMigrateAddsFingerprintColumns 校验老库升级：补列、回填 fp、写版本号，且重复跑幂等。
+func TestMigrateAddsFingerprintColumns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	// 手搓一个升级前的老库：events 没有 fp，pages 没有确认戳，user_version 为 0。
+	oldDDL := `
+CREATE TABLE sessions(id INTEGER PRIMARY KEY, sid TEXT UNIQUE, machine TEXT, harness TEXT,
+  native_id TEXT, title TEXT, cwd TEXT, model TEXT, started_at TEXT, ended_at TEXT,
+  n_msg INTEGER, src_path TEXT, src_mtime REAL, src_size INTEGER);
+CREATE TABLE events(sid INTEGER, seq INTEGER, ts TEXT, role TEXT, kind TEXT,
+  text TEXT, tool TEXT, line INTEGER, PRIMARY KEY(sid, seq));
+CREATE TABLE pages(path TEXT PRIMARY KEY, hash TEXT, title TEXT,
+  status TEXT DEFAULT 'published', updated_at TEXT, updated_by TEXT,
+  sources_json TEXT, broken_json TEXT);`
+	if _, err := db.Exec(oldDDL); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO events(sid,seq,ts,role,kind,text,tool,line)
+		VALUES(1,0,'2026-01-01T00:00:01.000000Z','user','message','原文','',4)`); err != nil {
+		t.Fatal(err)
+	}
+	if v := userVersion(t, db); v != 0 {
+		t.Fatalf("老库 user_version = %d，期望 0", v)
+	}
+
+	if err := Init(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range [][2]string{{"events", "fp"}, {"pages", "confirmed_at"}, {"pages", "confirmed_by"}} {
+		cols, err := tableCols(db, c[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !contains(cols, c[1]) {
+			t.Fatalf("%s 缺列 %s: %v", c[0], c[1], cols)
+		}
+	}
+	// v1 是引用指纹，v2 是增量索引的 events_fp，Init 一次推到最新。
+	if v := userVersion(t, db); v != len(migrations) {
+		t.Fatalf("升级后 user_version = %d，期望 %d", v, len(migrations))
+	}
+	want := eventFingerprint(Event{TS: "2026-01-01T00:00:01.000000Z", Role: "user", Kind: "message", Text: "原文"})
+	var got string
+	if err := db.QueryRow(`SELECT fp FROM events WHERE sid=1 AND seq=0`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != want {
+		t.Fatalf("回填的 fp = %q，期望 %q", got, want)
+	}
+	// 索引也建了出来，强引用查询才走得动。
+	var idx int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master
+		WHERE type='index' AND name='idx_events_fp'`).Scan(&idx); err != nil {
+		t.Fatal(err)
+	}
+	if idx != 1 {
+		t.Fatal("idx_events_fp 没有建出来")
+	}
+
+	// 幂等：再跑一次不报错，指纹不被重算改写。
+	if err := Init(db); err != nil {
+		t.Fatalf("重复迁移报错: %v", err)
+	}
+	if v := userVersion(t, db); v != len(migrations) {
+		t.Fatalf("重复迁移后 user_version = %d，期望仍为 %d", v, len(migrations))
+	}
+	var again string
+	if err := db.QueryRow(`SELECT fp FROM events WHERE sid=1 AND seq=0`).Scan(&again); err != nil {
+		t.Fatal(err)
+	}
+	if again != want {
+		t.Fatalf("回填被重复执行: %q -> %q", want, again)
+	}
+}
+
+// userVersion 读 PRAGMA user_version。
+func userVersion(t *testing.T, db *sql.DB) int {
+	t.Helper()
+	var v int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// TestFingerprintSurvivesInsert 校验插入一条消息后 seq 平移、fp 不动。
+func TestFingerprintSurvivesInsert(t *testing.T) {
+	home, first := fixture(t)
+	ix, closer := newIndexer(t, home, filepath.Join(t.TempDir(), "w.db"))
+	defer closer()
+	if _, err := ix.Index(); err != nil {
+		t.Fatal(err)
+	}
+
+	var sid int64
+	if err := ix.DB.QueryRow(`SELECT id FROM sessions WHERE native_id='aaa'`).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	fpOf := func(seq int) string {
+		var fp sql.NullString
+		if err := ix.DB.QueryRow(`SELECT fp FROM events WHERE sid=? AND seq=?`, sid, seq).Scan(&fp); err != nil {
+			t.Fatalf("seq=%d: %v", seq, err)
+		}
+		return fp.String
+	}
+	// 重传前：文件里只有一条 user 消息，占 seq=0。
+	before := fpOf(0)
+
+	// 在最前面插一条新消息，原来第 1 条被挤到第 2 位。
+	write(t, first, `{"type":"session","id":"aaa","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/proj"}
+{"type":"message","timestamp":"2026-01-01T00:00:00.500Z","message":{"role":"user","content":[{"type":"text","text":"新插入的一条"}]}}
+{"type":"message","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"线上请求超时怎么查"}]}}
+{"type":"message","timestamp":"2026-01-01T00:00:09.000Z","message":{"role":"assistant","content":[{"type":"text","text":"先看 proxy_read_timeout"}]}}
+`)
+	bumpMtime(t, first)
+	if _, err := ix.Index(); err != nil {
+		t.Fatal(err)
+	}
+	after := fpOf(1)
+	if after != before {
+		t.Fatalf("同一条消息的 fp 变了: %q -> %q", before, after)
+	}
+	if fpOf(0) == before {
+		t.Fatal("seq=0 现在应该是新插入的消息，fp 不该与原文相同")
+	}
+}

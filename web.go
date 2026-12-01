@@ -195,6 +195,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 					s.handleWikiRename(ctx, w, r, p)
 				case strings.HasSuffix(r.URL.Path, wikiPublishSuffix):
 					s.handleWikiPublish(ctx, w, r, p)
+				case strings.HasSuffix(r.URL.Path, wikiConfirmSuffix):
+					s.handleWikiConfirm(ctx, w, r, p)
 				case strings.HasSuffix(r.URL.Path, wikiDeleteSuffix):
 					s.handleWikiDelete(ctx, w, r, p)
 				default:

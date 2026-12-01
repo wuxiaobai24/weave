@@ -328,8 +328,15 @@ func TestMigrateIndexAdditionsIsIdempotent(t *testing.T) {
 			t.Fatalf("第 %d 次补列失败: %v", i+1, err)
 		}
 	}
-	ok, err := hasColumn(db, "sessions", "events_fp")
-	if err != nil || !ok {
-		t.Fatalf("events_fp 不存在: %v", err)
+	cols, err := tableColsOf(db, "sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range cols {
+		found = found || c == "events_fp"
+	}
+	if !found {
+		t.Fatal("events_fp 不存在")
 	}
 }

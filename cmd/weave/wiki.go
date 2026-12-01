@@ -11,13 +11,13 @@ import (
 	"github.com/wuxiaobai24/weave"
 )
 
-// cmdWiki 是 `weave wiki <read|write|patch|rename|links|ls|rebuild|lint>` 的入口。
+// cmdWiki 是 `weave wiki <read|write|patch|rename|links|ls|rebuild|lint|publish|confirm>` 的入口。
 func cmdWiki(args []string) error {
 	if subcommandHelp("wiki", args) {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave wiki <read|write|patch|rename|links|ls|rebuild|lint|publish|comment|comments> ...")
+		return fmt.Errorf("用法: weave wiki <read|write|patch|rename|links|ls|rebuild|lint|publish|confirm|comment|comments> ...")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -39,6 +39,8 @@ func cmdWiki(args []string) error {
 		return wikiLint(rest)
 	case "publish":
 		return wikiPublish(rest)
+	case "confirm":
+		return wikiConfirm(rest)
 	case "comment":
 		return cmdWikiComment(rest)
 	case "comments":
@@ -101,6 +103,9 @@ func wikiRead(args []string) error {
 		if pg.Sources == nil {
 			pg.Sources = []string{}
 		}
+		if pg.Refs == nil {
+			pg.Refs = []weave.SourceRef{}
+		}
 		if pg.Broken == nil {
 			pg.Broken = []string{}
 		}
@@ -111,6 +116,19 @@ func wikiRead(args []string) error {
 	fmt.Print(pg.Body)
 	if !strings.HasSuffix(pg.Body, "\n") {
 		fmt.Println()
+	}
+	// 状态与确认是两个独立的事实：有出处不等于人看过，所以两行都打。
+	// 走 stderr，`weave wiki read > 文件` 拿到的仍是纯正文。
+	fmt.Fprintf(os.Stderr, "status: %s\n", pg.Status)
+	if pg.ConfirmedAt != "" {
+		fmt.Fprintf(os.Stderr, "confirmed: 已由 %s 于 %s 确认\n", pg.ConfirmedBy, pg.ConfirmedAt)
+	} else if pg.Status == weave.PageStatusPublished {
+		fmt.Fprintln(os.Stderr, "confirmed: 未确认（还没有人核对过这条结论）")
+	}
+	for _, r := range pg.Refs {
+		if r.State != weave.RefVerified {
+			fmt.Fprintf(os.Stderr, "source: %s  %s\n", r.Ref, r.State)
+		}
 	}
 	if *withComments {
 		return printCommentsSection(w, pg.Path)
@@ -182,8 +200,14 @@ func wikiWrite(args []string) error {
 		return err
 	}
 	defer closer()
+	// 自动把 --sources 绑上指纹：位置序号会随插入消息平移，指纹才能认住原文。
+	// 已经手写了 @ 的保留原样，查不到指纹的保留旧形式并把原因写到 stderr。
+	refs, miss := w.WithFingerprints(splitList(*sources))
+	for _, s := range miss {
+		fmt.Fprintf(os.Stderr, "warn: 查不到 %s 的事件指纹，引用保持不带指纹的形式\n", s)
+	}
 	res, err := w.Write(weave.WriteOpts{
-		Path: fs.Arg(0), Body: weave.SourcesWithFlag(body, splitList(*sources)),
+		Path: fs.Arg(0), Body: weave.SourcesWithFlag(body, refs),
 		BaseHash: *baseHash, Agent: *agent, Force: *force, ForcePublish: *forcePublish, Message: *msg,
 	})
 	if err != nil {
@@ -411,6 +435,43 @@ func reportPublish(res weave.PublishResult) {
 	if res.NoSources {
 		fmt.Fprintln(os.Stderr, "warn: 该页仍无 sources，结论未经对话验证")
 	}
+	for _, s := range res.Drifted {
+		fmt.Fprintf(os.Stderr, "warn: 来源 %s 的内容已变化，引用不再对应原文\n", sourceLoc(s))
+	}
+}
+
+// sourceLoc 去掉引用末尾的 @指纹，只留 sid:seq，方便人直接回查。
+func sourceLoc(ref string) string {
+	if i := strings.LastIndexByte(ref, '@'); i > 0 {
+		return ref[:i]
+	}
+	return ref
+}
+
+// wikiConfirm 记下「人已核对过这一页的结论」。
+// 它跟 published 是两件事：发布说的是有出处，确认说的是人看过。
+func wikiConfirm(args []string) error {
+	fs := newFlags("wiki confirm")
+	by := fs.String("by", "", "确认人，缺省 weave:human")
+	data := fs.String("data", "", "数据目录")
+	dbPath := fs.String("db", "", "库文件路径")
+	if err := fs.Parse(permute(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("用法: weave wiki confirm <path> [--by <author>]")
+	}
+	w, closer, err := openWiki(dataFlag(*data), *dbPath)
+	if err != nil {
+		return err
+	}
+	defer closer()
+	res, err := w.Confirm(fs.Arg(0), *by)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("confirmed %s  已由 %s 于 %s 确认\n", res.Path, res.ConfirmedBy, res.ConfirmedAt)
+	return nil
 }
 
 func wikiRebuild(args []string) error {

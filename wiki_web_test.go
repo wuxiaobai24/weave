@@ -446,3 +446,62 @@ func TestWikiDeletePost(t *testing.T) {
 		t.Fatalf("git log = %v", logs)
 	}
 }
+
+// TestWikiWebConfirm 校验「确认结论」按钮与确认后的展示。
+func TestWikiWebConfirm(t *testing.T) {
+	srv, data := wikiWebServer(t)
+	var sid int64
+	if err := srv.DB.QueryRow(`SELECT id FROM sessions ORDER BY id LIMIT 1`).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	w := &Wiki{Dir: WikiDir(data), DB: srv.DB, Now: srv.Now}
+	var fp string
+	if err := srv.DB.QueryRow(`SELECT fp FROM events WHERE sid=? AND seq=0`, sid).Scan(&fp); err != nil {
+		t.Fatal(err)
+	}
+	ref := itoa(sid) + ":0@" + fp[:8]
+	if _, err := w.Write(WriteOpts{Path: "topics/strong.md",
+		Body: "<!-- weave:sources " + ref + " -->\n# 强引用\n\n有指纹的结论。\n"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// published 未确认：露出确认按钮与「未确认」标记。
+	code, _, body := get(t, srv, "/wiki/topics/strong.md", nil)
+	if code != 200 {
+		t.Fatalf("GET 强引用页 = %d", code)
+	}
+	for _, want := range []string{"/wiki/topics/strong.md/confirm", "确认结论", "未确认"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("未确认的 published 页缺 %q", want)
+		}
+	}
+
+	code, _ = postForm(t, srv, "/wiki/topics/strong.md/confirm", url.Values{})
+	if code != http.StatusFound {
+		t.Fatalf("POST confirm = %d", code)
+	}
+	_, _, body = get(t, srv, "/wiki/topics/strong.md", nil)
+	if !strings.Contains(body, "确认") || strings.Contains(body, ">未确认<") {
+		t.Fatalf("确认后页面没有换成已确认标记")
+	}
+	if got := w.storedStatus("topics/strong.md"); got != PageStatusPublished {
+		t.Fatalf("确认不该改状态: %q", got)
+	}
+
+	// draft 页上没有确认按钮：还没到「人可以认可」这一步。
+	get(t, srv, "/wiki/topics/nginx-502.md", nil)
+	_, _, draftBody := get(t, srv, "/wiki/topics/nginx-502.md", nil)
+	if strings.Contains(draftBody, "/confirm") {
+		t.Fatal("draft 页不该出现确认按钮")
+	}
+
+	// 有漂移引用时拒绝确认。
+	if _, err := w.Write(WriteOpts{Path: "topics/drifted.md",
+		Body: "<!-- weave:sources " + itoa(sid) + ":0@deadbeef -->\n# 漂了\n", ForcePublish: true}); err != nil {
+		t.Fatal(err)
+	}
+	code, _ = postForm(t, srv, "/wiki/topics/drifted.md/confirm", url.Values{})
+	if code != http.StatusConflict {
+		t.Fatalf("漂移页确认 = %d，期望 409", code)
+	}
+}
