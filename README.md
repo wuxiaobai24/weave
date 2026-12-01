@@ -129,8 +129,8 @@ weave wiki publish <path> | --all
 weave wiki lint [--fix]
 
 # 产物
-weave artifact put <file> [--title T] [--session <id>|last]
-weave artifact ls [--session <id>]
+weave artifact put <file> [--title T] [--session <id>|last] [--hub url]
+weave artifact ls [--session <id>] [--hub url]
 
 # 评审
 weave review open --repo /abs/path --range HEAD~1..HEAD
@@ -149,6 +149,7 @@ weave export --out backup.tar.gz  # 整库备份（VACUUM INTO 一致性快照�
 | 项 | 位置 | 说明 |
 |---|---|---|
 | 数据目录 | `--data` > `$WEAVE_DATA` > `~/.weave` | 库、wiki git、artifact 都在这 |
+| hub 地址（artifact） | `--hub` > `$WEAVE_URL` > `$WEAVE_BASE_URL` | 给了就上传到 hub，没给就进本机库 |
 | 单 token | `$WEAVE_TOKEN` 或 `--token` | 不设会自动生成并写 `~/.weave/token` |
 | 多身份 | `~/.weave/users.tsv` | `token<TAB>author`，有数据行时表外 token 一律 401 |
 | webhook | `$WEAVE_WEBHOOK` | `weave send` 后异步 POST 消息 JSON |

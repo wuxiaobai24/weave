@@ -245,7 +245,10 @@ func (s *ArtifactStore) Put(ctx context.Context, src, title string, sid int64) (
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(sha256) DO NOTHING`,
 		nullableID(sid), name, strings.TrimSpace(title), ArtifactMime(name), n, sum,
 		s.now().UTC().Format(tsLayout), s.author()); err != nil {
-		os.Remove(dst) // 登记失败就删掉刚落盘的文件，避免留下无主文件。
+		// 登记失败也不删刚落到 dst 的文件。同一份内容可能已经有一行指向它（并发上传时
+		// 另一方刚落盘并登记完，而这边的 INSERT 因为别的原因报错），删了就会留下一行
+		// 指向不存在的文件。文件是内容寻址的，留着最坏也只是多一份未登记的内容，
+		// 下次上传同一份内容会直接复用它。
 		return Artifact{}, err
 	}
 	return s.bySHA(ctx, sum)
@@ -332,13 +335,22 @@ func (s *ArtifactStore) Remove(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	if _, err := s.DB.ExecContext(ctx, `DELETE FROM artifacts WHERE id=?`, id); err != nil {
+	if err := s.RemoveRecord(ctx, id); err != nil {
 		return err
 	}
 	if err := os.Remove(s.FilePath(a)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return nil
+}
+
+// RemoveRecord 只删 artifacts 表里的那一行，磁盘上的文件留着。
+// hub 的 DELETE /v1/artifacts/{id} 走这一条：内容寻址的文件被删掉之后，
+// 别处再上传同一份内容还得从零写一遍，留着它既省一次写入也不会让读取出错
+// （读取只认表里的行，没有行就没有入口）。
+func (s *ArtifactStore) RemoveRecord(ctx context.Context, id int64) error {
+	_, err := s.DB.ExecContext(ctx, `DELETE FROM artifacts WHERE id=?`, id)
+	return err
 }
 
 // ArtifactSession 解析 --session 的取值。显式 id / 原始文件片段照旧；
