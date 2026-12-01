@@ -176,13 +176,42 @@ func sanitizeSeg(s string) string {
 	return s
 }
 
-// Open 打开库、建表、开 WAL。
+// Open 开库、建表、开 WAL。它同时向数据目录加共享锁：一次性的短命令可以并行，
+// 但只要 serve / local 这类长驻服务拿着排他锁，这里就会在动库之前明确报错，
+// 不用等 SQLite 的 busy_timeout 熬完才说一句 database is locked。
+// 共享锁不显式解：*sql.DB 没有关闭钩子，短命令的进程活多久锁就该持多久，
+// 内核在退出时释放；需要在进程内提前放锁的场合直接用 LockDataDir。
 func Open(path string) (*sql.DB, error) {
+	lh, err := LockDataDir(filepath.Dir(path), false)
+	if err != nil {
+		return nil, err
+	}
+	return openDB(path, lh)
+}
+
+// OpenExclusive 打开库并独占数据目录，给 serve / local 这类长驻服务用。
+// 返回的 unlock 要在服务停掉之后调用，把「锁活到服务结束」写成显式可见的约定。
+func OpenExclusive(path string) (*sql.DB, func(), error) {
+	lh, err := LockDataDir(filepath.Dir(path), true)
+	if err != nil {
+		return nil, nil, err
+	}
+	db, err := openDB(path, lh)
+	if err != nil {
+		return nil, nil, err
+	}
+	return db, lh.Release, nil
+}
+
+// openDB 是开库的实际动作，失败时把刚拿到的锁放掉。
+func openDB(path string, lh *LockHandle) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		lh.Release()
 		return nil, err
 	}
 	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(10000)")
 	if err != nil {
+		lh.Release()
 		return nil, err
 	}
 	// 单写者：SQLite 的并发写在这里没有收益，限制成一条连接避免 SQLITE_BUSY。
@@ -195,11 +224,13 @@ func Open(path string) (*sql.DB, error) {
 	} {
 		if _, err := db.Exec(p); err != nil {
 			db.Close()
+			lh.Release()
 			return nil, fmt.Errorf("%s: %w", p, err)
 		}
 	}
 	if err := Init(db); err != nil {
 		db.Close()
+		lh.Release()
 		return nil, err
 	}
 	return db, nil

@@ -10,6 +10,16 @@ import (
 	"github.com/wuxiaobai24/weave"
 )
 
+// newHTTPServer 给 serve 与 local 共用一套超时：ReadHeaderTimeout 挡住只连不发
+// 的慢速 header 攻击，IdleTimeout 回收闲着的 keep-alive 连接。
+func newHTTPServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+}
+
 // cmdServe 启动只读查询 API。
 func cmdServe(args []string) error {
 	fs := newFlags("serve")
@@ -22,6 +32,14 @@ func cmdServe(args []string) error {
 	}
 	// 与 send/msg/wiki/review 用同一个归一结果，保证读写是同一个库。
 	dir := dataFlag(*data)
+	// 长驻服务占排他锁：同一数据目录上不能再有第二个 weave 在跑。
+	// 先拿锁再写 token / users.tsv，免得抢不过时反而给占用者改了凭据。
+	db, unlock, err := weave.OpenExclusive(weave.DbPath(dir))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	defer unlock()
 	tok := *token
 	if tok == "" {
 		tok = os.Getenv("WEAVE_TOKEN")
@@ -58,20 +76,11 @@ func cmdServe(args []string) error {
 			fmt.Fprintf(os.Stderr, "weave serve: 用 %s 里的 token\n", tik)
 		}
 	}
-	db, err := weave.Open(weave.DbPath(dir))
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	srv := &http.Server{
-		Addr: *addr,
-		Handler: (&weave.Server{DB: db, Token: tok, Users: users,
-			Author: os.Getenv("WEAVE_AUTHOR"), Data: dir, Logf: func(f string, a ...any) {
-				fmt.Fprintf(os.Stderr, "weave serve: "+f+"\n", a...)
-			}}).Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	srv := newHTTPServer((&weave.Server{DB: db, Token: tok, Users: users,
+		Author: os.Getenv("WEAVE_AUTHOR"), Data: dir, Logf: func(f string, a ...any) {
+			fmt.Fprintf(os.Stderr, "weave serve: "+f+"\n", a...)
+		}}).Handler())
+	srv.Addr = *addr
 	fmt.Fprintf(os.Stderr, "weave serve: listening on http://%s  auth=%v users=%d  db=%s  data=%s\n",
 		*addr, tok != "" || len(users) > 0, len(users), weave.DbPath(dir), dir)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
