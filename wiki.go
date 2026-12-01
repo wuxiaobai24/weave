@@ -70,18 +70,29 @@ type WikiLink struct {
 
 // Page 是一页的完整视图。正文来自磁盘，其余字段来自派生表。
 type Page struct {
-	Path    string     `json:"path"`
-	Hash    string     `json:"hash"`
-	Title   string     `json:"title"`
-	Status  string     `json:"status"`
-	Body    string     `json:"body"`
-	Links   []WikiLink `json:"links"`
-	Back    []WikiLink `json:"backlinks"`
-	Sources []string   `json:"sources"`
-	Broken  []string   `json:"broken_sources"`
+	Path    string      `json:"path"`
+	Hash    string      `json:"hash"`
+	Title   string      `json:"title"`
+	Status  string      `json:"status"`
+	Body    string      `json:"body"`
+	Links   []WikiLink  `json:"links"`
+	Back    []WikiLink  `json:"backlinks"`
+	Sources []string    `json:"sources"`
+	Refs    []SourceRef `json:"source_refs"`
+	Broken  []string    `json:"broken_sources"`
 
 	UpdatedAt string `json:"updated_at"`
 	UpdatedBy string `json:"updated_by"`
+	// ConfirmedAt 是人确认结论的时刻，空串表示还没人确认过。
+	// 它跟 Status 是两件事：有出处不等于人看过。
+	ConfirmedAt string `json:"confirmed_at"`
+	ConfirmedBy string `json:"confirmed_by"`
+}
+
+// SourceRef 是一条 sources 引用的原文与校验结果。
+type SourceRef struct {
+	Ref   string         `json:"ref"`
+	State SourceRefState `json:"state"`
 }
 
 // PageInfo 是 ls 的一行。
@@ -92,6 +103,9 @@ type PageInfo struct {
 	Hash      string `json:"hash"`
 	UpdatedAt string `json:"updated_at"`
 	UpdatedBy string `json:"updated_by"`
+	// ConfirmedAt 空串表示这一页的结论还没人确认过。
+	ConfirmedAt string `json:"confirmed_at"`
+	ConfirmedBy string `json:"confirmed_by"`
 }
 
 // WriteOpts 是写入参数。
@@ -209,12 +223,14 @@ func (w *Wiki) Read(p string) (Page, error) {
 	pg := Page{Path: np, Hash: HashBody(body), Body: body, Title: titleOf(body, np)}
 	pg.Status = PageStatusPublished
 	if w.DB != nil {
-		var title, status, at, by sql.NullString
-		err := w.DB.QueryRow(`SELECT title, status, updated_at, updated_by FROM pages WHERE path=?`, np).
-			Scan(&title, &status, &at, &by)
+		var title, status, at, by, cAt, cBy sql.NullString
+		err := w.DB.QueryRow(`SELECT title, status, updated_at, updated_by, confirmed_at, confirmed_by
+			FROM pages WHERE path=?`, np).
+			Scan(&title, &status, &at, &by, &cAt, &cBy)
 		if err == nil {
 			pg.Status = orDefault(status.String, PageStatusPublished)
 			pg.UpdatedAt, pg.UpdatedBy = at.String, by.String
+			pg.ConfirmedAt, pg.ConfirmedBy = cAt.String, cBy.String
 			if title.String != "" {
 				pg.Title = title.String
 			}
@@ -228,7 +244,8 @@ func (w *Wiki) Read(p string) (Page, error) {
 			pg.Links[i].Broken = true
 		}
 	}
-	pg.Sources, pg.Broken = w.classifySources(body)
+	pg.Sources, pg.Refs = w.classifySources(body)
+	pg.Broken = brokenOf(pg.Refs)
 	pg.Back, err = w.Backlinks(np)
 	if err != nil {
 		return Page{}, err
@@ -270,6 +287,8 @@ type PublishResult struct {
 	Sources   []string `json:"sources"`
 	// NoSources 为真表示这一页仍没有 sources 声明，返回时要提示人。
 	NoSources bool `json:"no_sources"`
+	// Drifted 是内容已变的强引用：发布是人的手动决定，不拦，但必须让人知道。
+	Drifted []string `json:"drifted_sources"`
 }
 
 // Publish 把一页从 draft 改回 published：只动 pages.status，正文与 git 都不动。
@@ -285,9 +304,11 @@ func (w *Wiki) Publish(p string) (PublishResult, error) {
 		return res, err
 	}
 	res.Path, res.From = np, w.storedStatus(np)
-	res.Sources, _ = w.classifySources(body)
+	var refs []SourceRef
+	res.Sources, refs = w.classifySources(body)
 	res.NoSources = len(res.Sources) == 0
-	if err := w.reindex(np, body, res.Sources, nil, WriteOpts{Status: PageStatusPublished}); err != nil {
+	res.Drifted = driftedOf(refs)
+	if err := w.reindex(np, body, refs, WriteOpts{Status: PageStatusPublished}); err != nil {
 		return res, err
 	}
 	res.Published = true
@@ -413,11 +434,13 @@ func (w *Wiki) List(prefix string) ([]PageInfo, error) {
 		}
 		it := PageInfo{Path: rel, Title: titleOf(string(body), rel), Hash: HashBody(string(body)), Status: PageStatusPublished}
 		if w.DB != nil {
-			var title, status, at, by sql.NullString
-			if err := w.DB.QueryRow(`SELECT title, status, updated_at, updated_by FROM pages WHERE path=?`, rel).
-				Scan(&title, &status, &at, &by); err == nil {
+			var title, status, at, by, cAt, cBy sql.NullString
+			if err := w.DB.QueryRow(`SELECT title, status, updated_at, updated_by, confirmed_at, confirmed_by
+				FROM pages WHERE path=?`, rel).
+				Scan(&title, &status, &at, &by, &cAt, &cBy); err == nil {
 				it.Status = orDefault(status.String, PageStatusPublished)
 				it.UpdatedAt, it.UpdatedBy = at.String, by.String
+				it.ConfirmedAt, it.ConfirmedBy = cAt.String, cBy.String
 				if title.String != "" {
 					it.Title = title.String
 				}
@@ -471,17 +494,17 @@ func (w *Wiki) Write(o WriteOpts) (WriteResult, error) {
 		}
 	}
 	if exists && body == old {
-		srcs, brokenSrc := w.classifySources(body)
+		srcs, refs := w.classifySources(body)
 		res.Hash, res.Title = curHash, titleOf(body, np)
 		res.Sources = srcs
-		res.Status = pageStatus(o.Status, srcs, brokenSrc, o.ForcePublish)
+		res.Status = pageStatus(o.Status, refs, o.ForcePublish)
 		res.Links = w.linkCount(np)
 		if res.Status == PageStatusDraft && w.storedStatus(np) == PageStatusPublished {
-			if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status, Author: o.Author}); err != nil {
+			if err := w.reindex(np, body, refs, WriteOpts{Status: res.Status, Author: o.Author}); err != nil {
 				return res, err
 			}
 		}
-		res.Warn, res.Hint = sourceNotes(res.Status, o.ForcePublish)
+		res.Warn, res.Hint = sourceNotes(res.Status, refs, o.ForcePublish)
 		return res, nil
 	}
 	if err := w.commit(np, body, WriteOpts{Message: o.Message, Agent: o.Agent, Author: o.Author, Created: !exists}); err != nil {
@@ -490,17 +513,17 @@ func (w *Wiki) Write(o WriteOpts) (WriteResult, error) {
 	res.Created = !exists
 	res.Hash = HashBody(body)
 	res.Title = titleOf(body, np)
-	srcs, brokenSrc := w.classifySources(body)
+	srcs, refs := w.classifySources(body)
 	res.Sources = srcs
-	res.Status = pageStatus(o.Status, srcs, brokenSrc, o.ForcePublish)
-	if err := w.reindex(np, body, srcs, brokenSrc, WriteOpts{Status: res.Status, Author: o.Author}); err != nil {
+	res.Status = pageStatus(o.Status, refs, o.ForcePublish)
+	if err := w.reindex(np, body, refs, WriteOpts{Status: res.Status, Author: o.Author}); err != nil {
 		return res, err
 	}
 	res.Links = w.linkCount(np)
-	for _, s := range brokenSrc {
+	for _, s := range brokenOf(refs) {
 		res.Warn = append(res.Warn, "broken-source: "+s)
 	}
-	warn, hint := sourceNotes(res.Status, o.ForcePublish)
+	warn, hint := sourceNotes(res.Status, refs, o.ForcePublish)
 	res.Warn = append(res.Warn, warn...)
 	res.Hint = append(res.Hint, hint...)
 	for _, l := range w.linksOf(np, body) {
@@ -512,24 +535,42 @@ func (w *Wiki) Write(o WriteOpts) (WriteResult, error) {
 }
 
 // pageStatus 定下这次写入该落什么状态。
-// 没有 sources、或有一条 sources 校验不过，就只能 draft；Status 可显式再降级为 draft，
-// ForcePublish 显式破例。
-func pageStatus(explicit string, srcs, broken []string, forcePublish bool) string {
+// 没有 sources、有一条校验不过（broken），或有内容的已经漂了的强引用（drifted），
+// 都只能 draft；Status 可显式再降级为 draft，ForcePublish 显式破例。
+// 漂了的引用不能给 published：出处指到了另一条消息，这一页的结论已经失去依据。
+func pageStatus(explicit string, refs []SourceRef, forcePublish bool) string {
 	if explicit == PageStatusDraft {
 		return PageStatusDraft
 	}
-	if forcePublish || verifiable(srcs, broken) {
+	if forcePublish || verifiable(refs) {
 		return PageStatusPublished
 	}
 	return PageStatusDraft
 }
 
 // sourceNotes 把「为什么是 draft」和「怎么变回 published」分成告警与提示两行。
-func sourceNotes(status string, forcePublish bool) (warn, hint []string) {
-	if status != PageStatusPublished || forcePublish {
+func sourceNotes(status string, refs []SourceRef, forcePublish bool) (warn, hint []string) {
+	if status == PageStatusPublished && !forcePublish {
+		return nil, nil
+	}
+	if forcePublish {
 		warn = append(warn, "无 sources，页面标为 draft（未验证）")
 		hint = append(hint, "加 --sources 44:120-160，或 --force-publish 显式承担风险")
+		return warn, hint
 	}
+	// 没有 sources、校验不过、引用漂移三种原因分开讲，人才能知道下一步该查什么。
+	// 漂了的引用逐条写清楚是哪一条，不能只给一句泛泛的未验证。
+	switch {
+	case len(refs) == 0:
+		warn = append(warn, "无 sources，页面标为 draft（未验证）")
+	case len(driftedOf(refs)) > 0:
+		for _, s := range driftedOf(refs) {
+			warn = append(warn, driftNote(s))
+		}
+	case len(brokenOf(refs)) > 0:
+		warn = append(warn, "sources 校验未通过，页面标为 draft（未验证）")
+	}
+	hint = append(hint, "加 --sources 44:120-160，或 --force-publish 显式承担风险")
 	return warn, hint
 }
 
@@ -578,6 +619,8 @@ func (w *Wiki) Patch(p, replace, with, baseHash string, agent bool) (WriteResult
 func SourcesWithFlag(body string, extra []string) string { return withFlagSources(body, extra) }
 
 // Rebuild 从 wiki/ 目录重建 pages / wiki_links / pages_fts。
+// 状态也按磁盘内容重算：重建就是让派生表跟磁盘一致，
+// 已漂移的引用不能因为上一次写时还正常就继续挂着 published。
 func (w *Wiki) Rebuild() (int, error) {
 	items, err := w.List("")
 	if err != nil {
@@ -588,8 +631,9 @@ func (w *Wiki) Rebuild() (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		srcs, broken := w.classifySources(body)
-		if err := w.reindex(it.Path, body, srcs, broken, WriteOpts{Status: it.Status}); err != nil {
+		_, refs := w.classifySources(body)
+		status := pageStatus(it.Status, refs, false)
+		if err := w.reindex(it.Path, body, refs, WriteOpts{Status: status}); err != nil {
 			return 0, err
 		}
 	}
@@ -622,11 +666,11 @@ func (w *Wiki) Lint(fix bool) (LintReport, error) {
 		if err != nil {
 			return rep, err
 		}
-		srcs, broken := w.classifySources(body)
+		srcs, refs := w.classifySources(body)
 		if len(srcs) == 0 {
 			rep.NoSources = append(rep.NoSources, it.Path)
 			if fix && w.storedStatus(it.Path) == PageStatusPublished {
-				if err := w.reindex(it.Path, body, srcs, broken, WriteOpts{Status: PageStatusDraft}); err != nil {
+				if err := w.reindex(it.Path, body, refs, WriteOpts{Status: PageStatusDraft}); err != nil {
 					return rep, err
 				}
 				rep.Fixed = append(rep.Fixed, it.Path)
@@ -725,19 +769,31 @@ func gitEmail(author string) string {
 }
 
 // reindex 在一个事务里重写 pages / wiki_links / pages_fts 中该页的部分。
-func (w *Wiki) reindex(p, body string, srcs, brokenSrc []string, o WriteOpts) error {
+func (w *Wiki) reindex(p, body string, refs []SourceRef, o WriteOpts) error {
 	if w.DB == nil {
 		return nil
 	}
 	links := w.linksOf(p, body)
 	status := orDefault(o.Status, PageStatusPublished)
+	srcs := make([]string, 0, len(refs))
+	for _, r := range refs {
+		srcs = append(srcs, r.Ref)
+	}
 	sj, _ := json.Marshal(srcs)
-	bj, _ := json.Marshal(brokenSrc)
+	bj, _ := json.Marshal(brokenOf(refs))
 	tx, err := w.DB.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// 确认戳绑的是「这一份正文 + 这一批出处」。正文变了，或某条强引用漂了，
+	// 当初那次确认就不再成立：不清掉的话，一个旧认可会挂到新内容上。
+	var prevHash sql.NullString
+	if err := tx.QueryRow(`SELECT hash FROM pages WHERE path=?`, p).Scan(&prevHash); err != nil &&
+		!errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	keepConfirm := prevHash.String == HashBody(body) && len(driftedOf(refs)) == 0
 	if _, err := tx.Exec(`INSERT INTO pages(path,hash,title,status,updated_at,updated_by,sources_json,broken_json)
 		VALUES(?,?,?,?,?,?,?,?)
 		ON CONFLICT(path) DO UPDATE SET hash=excluded.hash, title=excluded.title,
@@ -746,6 +802,11 @@ func (w *Wiki) reindex(p, body string, srcs, brokenSrc []string, o WriteOpts) er
 		p, HashBody(body), titleOf(body, p), status, w.now().UTC().Format(tsLayout),
 		authorOf(o), string(sj), string(bj)); err != nil {
 		return err
+	}
+	if !keepConfirm {
+		if _, err := tx.Exec(`UPDATE pages SET confirmed_at=NULL, confirmed_by=NULL WHERE path=?`, p); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(`DELETE FROM wiki_links WHERE from_path=?`, p); err != nil {
 		return err
@@ -846,19 +907,82 @@ func scanWikiLinks(body string) []rawLink {
 	return out
 }
 
-// classifySources 读正文里的 <!-- weave:sources ... -->，返回全部声明与其中校验失败的部分。
-func (w *Wiki) classifySources(body string) (all, broken []string) {
+// fpPrefixLen 是 --sources 自动写进引用里的指纹前缀长度。
+// 8 位 hex 是 32 位空间：同一个会话里两条消息撞上的概率可以忽略，
+// 再长为的是一个能贴进正文的短标识。
+const fpPrefixLen = 8
+
+// SourceRefState 是一条 sources 引用的校验结果。
+// 有出处与人已经确认过结论是两件事：这里的四态只说「出处还对不对得上」。
+type SourceRefState string
+
+const (
+	// RefVerified 是强引用且内容指纹对得上：这就是当初引用的那条消息。
+	RefVerified SourceRefState = "verified"
+	// RefDrifted 是强引用的 seq 范围内有事件，但指纹对不上：插入或删改了消息，
+	// 引用指到的已经是另一条。这一页的结论可能已经不对了。
+	RefDrifted SourceRefState = "drifted"
+	// RefBroken 是连 seq 范围都不存在：会话被删、被截短或序号越界。
+	RefBroken SourceRefState = "broken"
+	// RefWeak 是没带指纹的旧引用：只能确认这个位置上有事件，对不上原文。
+	RefWeak SourceRefState = "weak"
+)
+
+// classifySources 读正文里的 <!-- weave:sources ... -->，返回全部声明与逐条校验结果。
+func (w *Wiki) classifySources(body string) ([]string, []SourceRef) {
+	var all []string
+	states := []SourceRef{}
 	for _, s := range scanSources(body) {
 		all = append(all, s)
-		if !w.sourceExists(s) {
-			broken = append(broken, s)
-		}
+		states = append(states, SourceRef{Ref: s, State: w.sourceState(s)})
 	}
-	return all, broken
+	return all, states
 }
 
-// verifiable 判断一页的 sources 能否支撑 published：至少一条，且全部校验通过。
-func verifiable(srcs, broken []string) bool { return len(srcs) > 0 && len(broken) == 0 }
+// brokenOf 只留 broken 的那几条引用，供 pages.broken_json 与旧调用点使用。
+func brokenOf(srcs []SourceRef) []string {
+	var out []string
+	for _, s := range srcs {
+		if s.State == RefBroken {
+			out = append(out, s.Ref)
+		}
+	}
+	return out
+}
+
+// driftedOf 列出内容已经变了的强引用。
+func driftedOf(srcs []SourceRef) []string {
+	var out []string
+	for _, s := range srcs {
+		if s.State == RefDrifted {
+			out = append(out, s.Ref)
+		}
+	}
+	return out
+}
+
+// driftNote 把一条漂了的引用写成一句具体的话：ref 前半段是 sid:seq，去掉指纹方便直接回查。
+func driftNote(ref string) string {
+	loc := ref
+	if i := strings.LastIndexByte(loc, '@'); i > 0 {
+		loc = loc[:i]
+	}
+	return "来源 " + loc + " 的内容已变化，引用不再对应原文"
+}
+
+// verifiable 判断一页的 sources 能否支撑 published：
+// 至少一条，没有 broken，也没有 drifted —— 内容已经漂了的出处不算验证通过。
+func verifiable(srcs []SourceRef) bool {
+	if len(srcs) == 0 {
+		return false
+	}
+	for _, s := range srcs {
+		if s.State == RefBroken || s.State == RefDrifted {
+			return false
+		}
+	}
+	return true
+}
 
 // scanSources 抽出去重后的 sources 列表。
 func scanSources(body string) []string {
@@ -916,47 +1040,112 @@ func withFlagSources(body string, extra []string) string {
 	return line + body
 }
 
-// sourceExists 校验 sid:seq 或 sid:from-to 在 events 表里存在。
-func (w *Wiki) sourceExists(s string) bool {
-	if w.DB == nil {
-		return false
-	}
-	sid, from, to, ok := parseSourceRef(s)
-	if !ok {
-		return false
-	}
-	var one int
-	err := w.DB.QueryRow(`SELECT 1 FROM events WHERE sid=? AND seq BETWEEN ? AND ? LIMIT 1`,
-		sid, from, to).Scan(&one)
-	return err == nil
-}
-
-func parseSourceRef(s string) (sid int64, from, to int, ok bool) {
+// parseSourceRef 解析 sid / sid:from / sid:from-to，末尾可带 @<指纹前缀>。
+// fp 为空表示这是没绑指纹的旧引用，校验时降级为 weak。
+func parseSourceRef(s string) (sid int64, from, to int, fp string, ok bool) {
 	i := strings.IndexByte(s, ':')
 	if i <= 0 {
-		return 0, 0, 0, false
+		return 0, 0, 0, "", false
 	}
 	id, err := strconv.ParseInt(strings.TrimSpace(s[:i]), 10, 64)
 	if err != nil || id <= 0 {
-		return 0, 0, 0, false
+		return 0, 0, 0, "", false
 	}
 	rest := strings.TrimSpace(s[i+1:])
+	// 指纹只可能出现在末尾，先切走它，再按 seq 范围解析。
+	if j := strings.LastIndexByte(rest, '@'); j >= 0 {
+		fp = strings.ToLower(strings.TrimSpace(rest[j+1:]))
+		rest = strings.TrimSpace(rest[:j])
+	}
 	a, b, found := strings.Cut(rest, "-")
 	from, err = strconv.Atoi(strings.TrimSpace(a))
 	if err != nil || from < 0 {
-		return 0, 0, 0, false
+		return 0, 0, 0, "", false
 	}
 	to = from
 	if found {
 		to, err = strconv.Atoi(strings.TrimSpace(b))
 		if err != nil {
-			return 0, 0, 0, false
+			return 0, 0, 0, "", false
 		}
 	}
 	if to < from {
 		from, to = to, from
 	}
-	return id, from, to, true
+	return id, from, to, fp, true
+}
+
+// sourceState 把一条引用校验成三态之一。
+// 强引用按指纹认消息：同一个 sid 下 eq 或 LIKE 命中即原文还在。
+func (w *Wiki) sourceState(s string) SourceRefState {
+	sid, from, to, fp, ok := parseSourceRef(s)
+	if !ok || w.DB == nil {
+		return RefBroken
+	}
+	if fp == "" {
+		var one int
+		if err := w.DB.QueryRow(`SELECT 1 FROM events WHERE sid=? AND seq BETWEEN ? AND ? LIMIT 1`,
+			sid, from, to).Scan(&one); err != nil {
+			return RefBroken
+		}
+		return RefWeak
+	}
+	var one int
+	// 引用里带的是 8 位前缀，列里存的是 16 位全量，按前缀 LIKE 比。
+	err := w.DB.QueryRow(`SELECT 1 FROM events WHERE sid=? AND seq BETWEEN ? AND ? AND fp LIKE ? LIMIT 1`,
+		sid, from, to, fp+"%").Scan(&one)
+	if err == nil {
+		return RefVerified
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return RefBroken
+	}
+	// 原文没在手，再看这个位置上还有没有别的消息：有就是漂了，没就是破了。
+	if err := w.DB.QueryRow(`SELECT 1 FROM events WHERE sid=? AND seq BETWEEN ? AND ? LIMIT 1`,
+		sid, from, to).Scan(&one); err != nil {
+		return RefBroken
+	}
+	return RefDrifted
+}
+
+// EventFingerprint 取某个会话某条事件的指纹；没有这条事件时返回空串
+// 与 false，调用方据此决定保留不带指纹的旧写法。
+func (w *Wiki) EventFingerprint(sid int64, seq int) (string, bool) {
+	if w.DB == nil {
+		return "", false
+	}
+	var fp sql.NullString
+	if err := w.DB.QueryRow(`SELECT fp FROM events WHERE sid=? AND seq=?`, sid, seq).Scan(&fp); err != nil {
+		return "", false
+	}
+	if !fp.Valid || fp.String == "" {
+		return "", false
+	}
+	return fp.String, true
+}
+
+// WithFingerprints 给 --sources 里的每条引用补上指纹前缀，写进正文时一次成型。
+// 已经手写了 @ 的保留原样；查不到指纹的（会话或序号不存在）原样返回并放进 miss。
+func (w *Wiki) WithFingerprints(refs []string) (out []string, miss []string) {
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" {
+			continue
+		}
+		sid, from, _, fp, ok := parseSourceRef(ref)
+		if !ok || fp != "" {
+			out = append(out, ref)
+			continue
+		}
+		sum, found := w.EventFingerprint(sid, from)
+		if !found {
+			out = append(out, ref)
+			miss = append(miss, ref)
+			continue
+		}
+		out = append(out, ref+"@"+sum[:fpPrefixLen])
+	}
+	return out, miss
 }
 
 // hasAutoRegion 判断正文里有没有一对 auto 标记。

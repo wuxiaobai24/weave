@@ -205,8 +205,10 @@ func Open(path string) (*sql.DB, error) {
 	return db, nil
 }
 
-// Init 执行 DDL。
+// Init 建表后跑一遍迁移：DDL 只用 CREATE TABLE IF NOT EXISTS，新列与数据回填都靠 migrate。
 func Init(db *sql.DB) error {
-	_, err := db.Exec(DDL)
-	return err
+	if _, err := db.Exec(DDL); err != nil {
+		return err
+	}
+	return migrate(db)
 }
