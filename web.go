@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -810,16 +811,16 @@ func (s *Server) searchWikiAndArtifacts(ctx context.Context, q string) ([]WikiHi
 
 // highlight 按 rune 扫描原文，命中段与普通段各自 HTML 转义后再拼 <mark>。
 // 逐段转义保证实体不会被高亮切开，任何原文都无法注入标签。
+// 查询按空白拆词逐词高亮：多词命中不一定相邻，按整串比对会一处都不标。
 func highlight(s, q string) template.HTML {
-	needle := strings.TrimSpace(q)
-	if needle == "" {
+	needles := highlightNeedles(q)
+	if len(needles) == 0 {
 		return template.HTML(html.EscapeString(s))
 	}
 	runes := []rune(s)
-	n := len([]rune(needle))
 	var b strings.Builder
 	for i := 0; i < len(runes); {
-		if i+n <= len(runes) && strings.EqualFold(string(runes[i:i+n]), needle) {
+		if n := needleAt(runes[i:], needles); n > 0 {
 			b.WriteString("<mark>")
 			b.WriteString(html.EscapeString(string(runes[i : i+n])))
 			b.WriteString("</mark>")
@@ -830,6 +831,26 @@ func highlight(s, q string) template.HTML {
 		i++
 	}
 	return template.HTML(b.String())
+}
+
+// highlightNeedles 把查询拆成待高亮的词，长词在前，让重叠处标到更长的那段。
+func highlightNeedles(q string) [][]rune {
+	var out [][]rune
+	for _, f := range strings.Fields(q) {
+		out = append(out, []rune(f))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
+}
+
+// needleAt 返回 s 开头命中的最长词长度（不分大小写），没命中返回 0。
+func needleAt(s []rune, needles [][]rune) int {
+	for _, n := range needles {
+		if len(n) <= len(s) && strings.EqualFold(string(s[:len(n)]), string(n)) {
+			return len(n)
+		}
+	}
+	return 0
 }
 
 // loginPage 是登录页面。

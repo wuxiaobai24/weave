@@ -176,6 +176,10 @@ func TestHighlightEscapes(t *testing.T) {
 	if got := string(highlight("Timeout TIMEOUT", "timeout")); strings.Count(got, "<mark>") != 2 {
 		t.Fatalf("大小写不敏感高亮 = %q", got)
 	}
+	// 多词查询逐词高亮：命中不一定相邻。
+	if got := string(highlight("nginx 把 502 报出来", "nginx 502")); strings.Count(got, "<mark>") != 2 {
+		t.Fatalf("多词高亮 = %q", got)
+	}
 }
 
 // TestWebAuth 校验 cookie 登录、302 跳转与开放重定向防护。
