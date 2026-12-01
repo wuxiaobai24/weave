@@ -23,10 +23,10 @@ var cmdUsages = []cmdUsage{
 	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose] [--once] [--source fs|cmd --harness h --list-cmd c --fetch-cmd c]", desc: "把本机会话增量推给 hub：source=fs 扫文件系统，source=cmd 定期执行命令拿 JSON"},
 	{name: "ingest", use: "weave ingest <file.json> [--hub http://127.0.0.1:18080] [--token t]", desc: "把一份会话 JSON 推给 hub，不依赖 edge 与本机 harness 目录"},
 
-	{group: "产物", name: "artifact put", use: "weave artifact put <file> [--title T] [--session <id>|last|none] [--hub-base url] [--json]", desc: "把一个文件复制进产物库，--session last 自动关联本机最近会话，打印可访问的 URL"},
-	{group: "产物", name: "artifact ls", use: "weave artifact ls [--session <id>] [--limit 50] [--json]", desc: "列出已上传的产物"},
-	{group: "产物", name: "artifact show", use: "weave artifact show <id> [--json]", desc: "看一条产物的字段与磁盘位置"},
-	{group: "产物", name: "artifact rm", use: "weave artifact rm <id>", desc: "删掉一条产物与它的文件"},
+	{group: "产物", name: "artifact put", use: "weave artifact put <file> [--title T] [--session <id>|last|none] [--hub url] [--token t] [--json]", desc: "把文件上传到 hub（没配 hub 地址时进本机库），打印可访问的 URL"},
+	{group: "产物", name: "artifact ls", use: "weave artifact ls [--session <id>] [--limit 50] [--hub url] [--json]", desc: "列出已上传的产物"},
+	{group: "产物", name: "artifact show", use: "weave artifact show <id> [--hub url] [--json]", desc: "看一条产物的字段与位置"},
+	{group: "产物", name: "artifact rm", use: "weave artifact rm <id> [--hub url]", desc: "删掉一条产物的记录"},
 
 	{group: "wiki", name: "wiki read", use: "weave wiki read <path> [--section <h2>] [--json] [--with-comments]", desc: "读一个页面，可只取某个二级标题下的小节，--with-comments 附上未解决批注"},
 	{group: "wiki", name: "wiki write", use: "weave wiki write <path> --file -|<f> [--base-hash h] [--sources 44:120-160,...] [--force-publish] [--agent]", desc: "整页写入，带 --sources 与 --base-hash 冲突检测"},

@@ -67,16 +67,23 @@ func (s *Server) handleArtifact(ctx context.Context, w http.ResponseWriter, r *h
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	f, err := os.Open(as.FilePath(a))
+	if status, msg := s.serveArtifact(w, r, a); status != 0 {
+		s.renderError(ctx, w, status, msg)
+	}
+}
+
+// serveArtifact 是产物字节的输出实现，/a/{id} 与 /v1/artifacts/{id}/content 共用。
+// 鉴权由两条路由各自先做完，这里只管取文件、设头、发字节；
+// 出错时返回要用的状态码与说明，调用方按自己的错误格式（页面或 JSON 信封）输出。
+func (s *Server) serveArtifact(w http.ResponseWriter, r *http.Request, a Artifact) (int, string) {
+	f, err := os.Open(s.artifacts().FilePath(a))
 	if err != nil {
-		s.renderError(ctx, w, http.StatusNotFound, "产物文件不在磁盘上")
-		return
+		return http.StatusNotFound, "产物文件不在磁盘上"
 	}
 	defer f.Close()
 	st, err := f.Stat()
 	if err != nil || !st.Mode().IsRegular() {
-		s.renderError(ctx, w, http.StatusNotFound, "产物文件不可读")
-		return
+		return http.StatusNotFound, "产物文件不可读"
 	}
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -90,6 +97,7 @@ func (s *Server) handleArtifact(ctx context.Context, w http.ResponseWriter, r *h
 	}
 	h.Set("Content-Disposition", contentDisposition(disp, a.Name))
 	http.ServeContent(w, r, a.Name, st.ModTime(), f)
+	return 0, ""
 }
 
 // artifactContentType 给文本类补上 charset，二进制原样。
@@ -194,19 +202,23 @@ func (s *Server) handleArtifactsAPI(ctx context.Context, w http.ResponseWriter, 
 	writeJSON(w, out)
 }
 
-// artifactJSON 是产物在 API 里的形状。
+// artifactJSON 是产物在 API 里的形状。sid / sha256 / created_by 一并带上：
+// CLI 的 show 与 ls 走同一个对象，缺了这些字段远程模式就只能显示空白。
 type artifactJSON struct {
 	ID        int64  `json:"id"`
+	SID       int64  `json:"sid,omitempty"`
 	Name      string `json:"name"`
 	Title     string `json:"title"`
 	Mime      string `json:"mime"`
 	Size      int64  `json:"size"`
+	SHA256    string `json:"sha256"`
 	CreatedAt string `json:"created_at"`
+	CreatedBy string `json:"created_by,omitempty"`
 }
 
 func toArtifactJSON(a Artifact) artifactJSON {
-	return artifactJSON{ID: a.ID, Name: a.Name, Title: a.Display(), Mime: a.Mime,
-		Size: a.Size, CreatedAt: a.CreatedAt}
+	return artifactJSON{ID: a.ID, SID: a.SID, Name: a.Name, Title: a.Display(), Mime: a.Mime,
+		Size: a.Size, SHA256: a.SHA256, CreatedAt: a.CreatedAt, CreatedBy: a.CreatedBy}
 }
 
 // artifactCounts 返回这些会话各自的产物数量，供时间线卡片上的 📎 标记使用。
