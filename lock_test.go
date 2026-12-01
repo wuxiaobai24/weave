@@ -115,8 +115,9 @@ func TestLockBusyErrorWithoutHolder(t *testing.T) {
 	}
 }
 
-// TestOpenSharedBlockedByExclusive 校验接缝本身：排他占着时 weave.Open 拿不到。
-func TestOpenSharedBlockedByExclusive(t *testing.T) {
+// TestOpenIgnoresExclusiveLock 校验短命令的开库路径不参与占用检测：
+// hub 跑着的时候 weave search / index / artifact 必须照常能用。
+func TestOpenIgnoresExclusiveLock(t *testing.T) {
 	dir := t.TempDir()
 	db, unlock, err := OpenExclusive(DbPath(dir))
 	if err != nil {
@@ -125,15 +126,35 @@ func TestOpenSharedBlockedByExclusive(t *testing.T) {
 	defer db.Close()
 	defer unlock()
 
-	if _, err := Open(DbPath(dir)); err == nil {
-		t.Fatal("hub 占着时短命令的 Open 应该失败")
+	short, err := Open(DbPath(dir))
+	if err != nil {
+		t.Fatalf("hub 占着时短命令仍应能开库: %v", err)
+	}
+	short.Close()
+}
+
+// TestSecondExclusiveBlocked 校验第二个长驻服务拿不到排他锁，报错能指出占用者。
+func TestSecondExclusiveBlocked(t *testing.T) {
+	dir := t.TempDir()
+	db, unlock, err := OpenExclusive(DbPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	defer unlock()
+
+	if _, _, err := OpenExclusive(DbPath(dir)); err == nil {
+		t.Fatal("第二个长驻服务应该拿不到排他锁")
 	} else if !isLockBusy(err) {
 		t.Fatalf("应返回 LockBusyError，实际 %T: %v", err, err)
 	}
 	unlock()
-	if _, err := Open(DbPath(dir)); err != nil {
-		t.Fatalf("释放后应能开: %v", err)
+	db2, unlock2, err := OpenExclusive(DbPath(dir))
+	if err != nil {
+		t.Fatalf("释放后应能再拿: %v", err)
 	}
+	unlock2()
+	db2.Close()
 }
 
 // isLockBusy 判断错误是不是「被占用」。

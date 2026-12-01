@@ -176,21 +176,20 @@ func sanitizeSeg(s string) string {
 	return s
 }
 
-// Open 开库、建表、开 WAL。它同时向数据目录加共享锁：一次性的短命令可以并行，
-// 但只要 serve / local 这类长驻服务拿着排他锁，这里就会在动库之前明确报错，
-// 不用等 SQLite 的 busy_timeout 熬完才说一句 database is locked。
-// 共享锁不显式解：*sql.DB 没有关闭钩子，短命令的进程活多久锁就该持多久，
-// 内核在退出时释放；需要在进程内提前放锁的场合直接用 LockDataDir。
+// Open 开库、建表、开 WAL，不加任何占用检测。
+//
+// 短命令（search / index / wiki / artifact …）都走这里：它们必须能在 hub 跑着的
+// 时候正常工作，所以不能取锁。排除并发长驻服务靠的是一条更窄的规则——
+// 长驻服务之间靠同一个监听端口互斥，它们自己拿排他锁的问题由 OpenExclusive 说明。
 func Open(path string) (*sql.DB, error) {
-	lh, err := LockDataDir(filepath.Dir(path), false)
-	if err != nil {
-		return nil, err
-	}
-	return openDB(path, lh)
+	return openDB(path, nil)
 }
 
 // OpenExclusive 打开库并独占数据目录，给 serve / local 这类长驻服务用。
 // 返回的 unlock 要在服务停掉之后调用，把「锁活到服务结束」写成显式可见的约定。
+//
+// 注意它不是「hub 在跑时拒绝一切」的机制：短命令走 Open、不取锁，被这个排他锁
+// 挡住的是第二个长驻服务，也就是端口冲突之前先给出一个能读懂的报错。
 func OpenExclusive(path string) (*sql.DB, func(), error) {
 	lh, err := LockDataDir(filepath.Dir(path), true)
 	if err != nil {
