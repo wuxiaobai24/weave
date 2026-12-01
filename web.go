@@ -34,6 +34,24 @@ func tokenEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// tokenCookieSecure 判断本次请求是不是 https，决定 tokenCookie 带不带 Secure。
+//
+// 不能无条加 Secure：README 里的 `weave serve --addr 127.0.0.1:18080` 是裸 http，
+// 浏览器在 http 上直接丢弃带 Secure 的 cookie，登录会静默失败。所以只在
+// 连接本身是 TLS（r.TLS != nil），或反向代理在 X-Forwarded-Proto 里声明了 https
+// 时加；代理终止 TLS 是线上常见的部署形态，只有看 r.TLS 会漏掉这一类。
+func tokenCookieSecure(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	// 代理可能把原请求的协议追加在逗号后面，取第一段。
+	proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
+}
+
 // safeNext 只接受站内相对路径，避免 /login?next= 变成开放重定向。
 func safeNext(v string) string {
 	if v == "" || !strings.HasPrefix(v, "/") || strings.HasPrefix(v, "//") || strings.HasPrefix(v, "/\\") {
@@ -44,6 +62,9 @@ func safeNext(v string) string {
 
 // serveWeb 处理全部非 /v1 路径：页面渲染与登录。
 func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
+	// 每个页面都取一个请求级 nonce，登录页也走这一步：
+	// 模板里的内联脚本带上它，wiki 页面的 CSP 据此只放行页面自己的脚本。
+	r = withCSPNonce(r, newCSPNonce())
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
@@ -65,7 +86,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("token"); v != "" && !s.noAuth() {
 		if _, ok := s.authorOfToken(v); ok {
 			http.SetCookie(w, &http.Cookie{
-				Name: tokenCookie, Value: v, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+				Name: tokenCookie, Value: v, Path: "/", HttpOnly: true, Secure: tokenCookieSecure(r),
+				SameSite: http.SameSiteLaxMode,
 			})
 			q := r.URL.Query()
 			q.Del("token")
@@ -160,6 +182,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
+			nonce := cspNonceOf(r)
+			w.Header().Set("Content-Security-Policy", wikiCSP(nonce))
 			s.handleWikiPage(ctx, w, r, p)
 			return
 		}
@@ -213,6 +237,8 @@ type pageCommon struct {
 	CSS template.CSS
 	// CSRF 是本次渲染该注入表单的隐藏字段值。
 	CSRF string
+	// Nonce 是本次请求的 CSP nonce，页面自带的内联 <script> 都带上它。
+	Nonce string
 	// WikiDrafts 是待确认页面数，wiki 导航项的角标用它；为 0 时不出现。
 	WikiDrafts int
 }
@@ -269,7 +295,8 @@ func navFor(r *http.Request) []navItem {
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
 	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r),
-		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts()}
+		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts(),
+		Nonce: cspNonceOf(r)}
 	// 两个数字角标都是实时查库：wiki 看待确认页，inbox 看未读消息。
 	badges := map[string]int{wikiURLPrefix: c.WikiDrafts, inboxURLPrefix: s.messages().CountUnread()}
 	for i := range c.Nav {
@@ -879,7 +906,7 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 		next = safeNext(strings.TrimSpace(r.PostFormValue("next")))
 		if s.noAuth() {
 			http.SetCookie(w, &http.Cookie{
-				Name: tokenCookie, Value: "", Path: "/", HttpOnly: true,
+				Name: tokenCookie, Value: "", Path: "/", HttpOnly: true, Secure: tokenCookieSecure(r),
 				SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
 			})
 			http.Redirect(w, r, next, http.StatusSeeOther)
@@ -889,7 +916,7 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 		if tok := strings.TrimSpace(r.PostFormValue("token")); tok != "" {
 			if _, ok := s.authorOfToken(tok); ok {
 				http.SetCookie(w, &http.Cookie{
-					Name: tokenCookie, Value: tok, Path: "/", HttpOnly: true,
+					Name: tokenCookie, Value: tok, Path: "/", HttpOnly: true, Secure: tokenCookieSecure(r),
 					SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
 				})
 				http.Redirect(w, r, next, http.StatusSeeOther)

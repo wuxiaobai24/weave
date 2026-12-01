@@ -13,10 +13,11 @@ import (
 //
 // 锚点没有走 SetAttributeString：段落、标题、列表项、引用、表格靠
 // RenderAttributes 的 data-* 透传就能拿到；代码块与围栏代码块的默认渲染器
-// 不输出 Attributes，这两类只能接管渲染。
+// 不输出 Attributes，这两类只能接管渲染；raw HTML 块需要换成转义输出。
 //
 // 本渲染器只实现 NodeRenderer、不实现 SetOptioner，拿不到 Unsafe 选项，
-// raw HTML 块因此继续由默认渲染器按 Unsafe 形态输出。
+// raw HTML 块的默认渲染行为是注释掉整块，所以它必须由本渲染器接管：
+// 块里写成转义文本展示，既不丢正文也不让标签生效。
 //
 // 优先级取 400：低于默认渲染器（1000）与表格扩展（500）。goldmark 按优先级
 // 从高到低逐个 RegisterFuncs，后注册的覆盖先注册的，所以本渲染器的函数最后落地。
@@ -32,6 +33,7 @@ func (a *anchorRenderer) RegisterFuncs(reg gmrenderer.NodeRendererFuncRegisterer
 	reg.Register(ast.KindBlockquote, a.blockquote)
 	reg.Register(extast.KindTable, a.table)
 	reg.Register(ast.KindHTMLBlock, a.htmlBlock)
+	reg.Register(ast.KindRawHTML, a.rawHTML)
 }
 
 // anchorOf 给节点算出锚点，空段落返回空串。
@@ -175,30 +177,47 @@ func elementDigit(n int) string {
 	return "6"
 }
 
-// htmlBlock 接管 raw HTML 块，在内容外包一层带 data-a 的 <div>。
+// htmlBlock 接管 raw HTML 块，把原文整体转义后包进带 data-a 的 <div>。
+//
 // 不接管的话这整段内容没有任何可挂锚点的元素：goldmark 把整个 <div>…</div>
 // 连同 <table> 一起吞进一个 HTMLBlock，块内的 <p> 之类的标签也不出现在 AST 里。
+//
+// 转义输出：正文由 agent 写入，原样输出等同于把同源脚本执行权交给它，
+// <script>、onerror、javascript: 都是走这条路进来的。块里写成 <div> 这样的
+// 文字，作者一眼能看出标签没有生效，也不会像丢掉整块那样连内容一起消失。
 func (a *anchorRenderer) htmlBlock(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	hb := n.(*ast.HTMLBlock)
 	if entering {
 		openTag(w, "div", anchorOf(source, n), n, nil)
 		_, _ = w.WriteString("\n")
-		writeRawHTML(w, source, hb.Lines())
+		writeEscapedHTMLBlock(w, source, hb.Lines())
 		return ast.WalkContinue, nil
 	}
 	if hb.HasClosure() {
 		closure := hb.ClosureLine
-		mdhtml.DefaultWriter.SecureWrite(w, closure.Value(source))
+		_, _ = w.Write(util.EscapeHTML(closure.Value(source)))
 	}
 	_, _ = w.WriteString("</div>\n")
 	return ast.WalkContinue, nil
 }
 
-// writeRawHTML 用 SecureWrite 原样输出：它只把 NUL 换成替换字符，不做 HTML 转义。
-// RawWrite 会把 < 转成 &lt;，用在 raw HTML 块上会把内容整段显示成源码。
-func writeRawHTML(w util.BufWriter, source []byte, seg *textm.Segments) {
+// writeEscapedHTMLBlock 逐行转义 raw HTML 块的内容。
+// SecureWrite 只换 NUL，不做 HTML 转义，raw HTML 上不能用它。
+func writeEscapedHTMLBlock(w util.BufWriter, source []byte, seg *textm.Segments) {
 	for i := 0; i < seg.Len(); i++ {
 		s := seg.At(i)
-		mdhtml.DefaultWriter.SecureWrite(w, s.Value(source))
+		_, _ = w.Write(util.EscapeHTML(s.Value(source)))
 	}
+}
+
+// rawHTML 接管段落里的行内标签，同样转义输出。
+// 默认渲染器在非 Unsafe 时写一行 <!-- raw HTML omitted -->，标签里的文字跟着丢掉；
+// 块级已经改成转义展示了，行内也照同一个口径，作者能看到自己写的标签没生效。
+func (a *anchorRenderer) rawHTML(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+	if !entering {
+		return ast.WalkSkipChildren, nil
+	}
+	rh := n.(*ast.RawHTML)
+	writeEscapedHTMLBlock(w, source, rh.Segments)
+	return ast.WalkSkipChildren, nil
 }

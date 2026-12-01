@@ -791,7 +791,7 @@ const wikiIndexTmpl = `{{define "body"}}
 {{end}}  </ul></section>
 </div>
 </div>
-<script>
+<script nonce="{{$.Nonce}}">
 // 发布与删除都不可撤销，提交前过一次确认。
 Array.prototype.forEach.call(document.querySelectorAll('[data-confirm]'),function(f){
   f.addEventListener('submit',function(ev){if(!confirm(f.getAttribute('data-confirm'))){ev.preventDefault();}});
@@ -810,7 +810,7 @@ const wikiPageTmpl = `{{define "body"}}
 <p class="muted"><span class="tag {{if .Draft}}draft{{else}}p{{end}}">{{.Status}}</span>{{.Path}}{{if .UpdatedBy}} · 最后一次由 {{.UpdatedBy}} 修改于 {{.Updated}}{{end}}</p>
 {{if .Draft}}<p class="unverified">此页未标注来源，结论未经对话验证。</p>{{end}}
 <article class="box md">{{.Body}}</article>
-{{if .LoggedIn}}<script>
+{{if .LoggedIn}}<script nonce="{{.Nonce}}">
 (function(){
   var root=document.querySelector('.wiki');
   var url=root.getAttribute('data-comment-url');
@@ -963,7 +963,7 @@ const wikiConflictTmpl = `{{define "body"}}
   <a class="back" href="{{.PageURL}}">放弃，回到页面</a>
   <a class="back" href="{{.EditURL}}">重新编辑（载入最新版本）</a>
 </div>
-<script>
+<script nonce="{{.Nonce}}">
 // 覆盖会整体替掉磁盘上的当前版本，提交前过一次确认。
 Array.prototype.forEach.call(document.querySelectorAll('[data-confirm]'),function(f){
   f.addEventListener('submit',function(ev){if(!confirm(f.getAttribute('data-confirm'))){ev.preventDefault();}});

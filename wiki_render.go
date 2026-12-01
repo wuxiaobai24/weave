@@ -10,15 +10,17 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	gmrenderer "github.com/yuin/goldmark/renderer"
-	mdhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/util"
 )
 
 // markdown 是 wiki 正文的渲染器：GFM + 自定义 [[双向链接]] 行内解析，
 // 块级节点由 anchorRenderer 补上 data-a 锚点（见 wiki_anchor_render.go）。
+//
+// 不开 mdhtml.WithUnsafe：正文是 agent 写进仓库的，raw HTML 等于把同源脚本
+// 执行权交给写页面的一方。行内 raw HTML 因此被默认渲染器丢掉，块级 raw HTML
+// 由 anchorRenderer.htmlBlock 接管，同样不原样输出。
 var markdown = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithRendererOptions(mdhtml.WithUnsafe()),
 	goldmark.WithRendererOptions(
 		gmrenderer.WithNodeRenderers(
 			util.Prioritized(&chartRenderer{}, 300),
