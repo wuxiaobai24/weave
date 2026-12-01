@@ -47,7 +47,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
 		if r.URL.Path != "/login" && r.URL.Path != settingsThemePath &&
-			!isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) && !isWikiAction(r.URL.Path) {
+			!isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) && !isWikiAction(r.URL.Path) &&
+			!isGateAction(r.URL.Path) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -112,6 +113,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		s.handleWebReviews(ctx, w, r)
 	case r.URL.Path == artifactsURLPrefix:
 		s.handleWebArtifacts(ctx, w, r)
+	case r.URL.Path == gatesURLPrefix:
+		s.handleWebGates(ctx, w, r)
 	case r.URL.Path == inboxURLPrefix || strings.HasPrefix(r.URL.Path, inboxURLPrefix+"/"):
 		s.handleWebInboxAny(ctx, w, r)
 	default:
@@ -129,6 +132,10 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, _, ok := reviewPath(r.URL.Path); ok {
 			s.handleWebReview(ctx, w, r)
+			return
+		}
+		if _, _, ok := gatePath(r.URL.Path); ok {
+			s.handleWebGate(ctx, w, r)
 			return
 		}
 		if p, ok := wikiHistoryPath(r.URL.Path); ok {
@@ -214,6 +221,8 @@ type pageCommon struct {
 	CSRF string
 	// WikiDrafts 是待确认页面数，wiki 导航项的角标用它；为 0 时不出现。
 	WikiDrafts int
+	// GatePending 是待决定的闸门数，闸门导航项的角标用它，取法与 WikiDrafts 一致。
+	GatePending int
 }
 
 // themeFields 按请求填好主题相关的两个字段。
@@ -241,6 +250,7 @@ var navPrefix = []struct {
 	{"会话", "/sessions", []string{"/sessions", "/s/"}},
 	{"产物", "/artifacts", []string{"/artifacts", "/a/"}},
 	{"review", "/reviews", []string{"/reviews", "/review/"}},
+	{"闸门", "/gates", []string{"/gates", "/gate/"}},
 	{"wiki", "/wiki", []string{"/wiki"}},
 	{"inbox", "/inbox", []string{"/inbox"}},
 }
@@ -268,9 +278,11 @@ func navFor(r *http.Request) []navItem {
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
 	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r),
-		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts()}
-	// 两个数字角标都是实时查库：wiki 看待确认页，inbox 看未读消息。
-	badges := map[string]int{wikiURLPrefix: c.WikiDrafts, inboxURLPrefix: s.messages().CountUnread()}
+		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts(),
+		GatePending: s.countPendingGates()}
+	// 三个数字角标都是实时查库：wiki 看待确认页，inbox 看未读消息，闸门看还等着的。
+	badges := map[string]int{wikiURLPrefix: c.WikiDrafts, inboxURLPrefix: s.messages().CountUnread(),
+		gatesURLPrefix: c.GatePending}
 	for i := range c.Nav {
 		c.Nav[i].Badge = badgeText(badges[c.Nav[i].Href])
 	}

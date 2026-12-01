@@ -102,7 +102,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_machine ON sessions(machine, harness);
 CREATE INDEX IF NOT EXISTS idx_sessions_path ON sessions(src_path);
 CREATE INDEX IF NOT EXISTS idx_comments_review ON comments(review_id);
 CREATE INDEX IF NOT EXISTS idx_reviews_target ON reviews(target_type, target_id, round);
-` + wikiCommentDDL
+` + wikiCommentDDL + gateDDL
 
 // DBPath 返回库文件路径，可用 WEAVE_DB 覆盖。
 func DBPath() string {

@@ -553,6 +553,27 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 .cact{display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
 .creplybox textarea{min-height:48px;width:100%;font:inherit;padding:4px 6px;border-radius:6px;
   border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+/* 闸门：顶部三个决定按钮与附言输入框、已决的只读区块，以及五种状态的徽章色。 */
+.gateact form{display:flex;flex-direction:column;gap:8px}
+.gateact textarea{width:100%;min-height:3.6em;font:inherit;padding:6px 8px;border-radius:6px;
+  border:1px solid var(--line);background:var(--bg);color:var(--ink);resize:vertical}
+.gateact .gbtns{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.gateact .gbtns button{padding:5px 14px;border-radius:6px;border:1px solid var(--line);
+  background:var(--panel2);color:var(--ink);font:inherit;font-weight:600;cursor:pointer;font-size:13px}
+.gateact .gbtns button:hover{border-color:var(--accent);color:var(--accent)}
+.gateact .gbtns button.del:hover{border-color:var(--bad);color:var(--bad)}
+.gateact .gbtns .n{margin-left:auto;font-size:12px}
+.gatedone .cbody{white-space:pre-wrap;margin:10px 0 0}
+.badge.pending{color:var(--warn);border-color:color-mix(in srgb, var(--warn) 45%, var(--line));background:color-mix(in srgb, var(--warn) 14%, var(--panel))}
+.badge.approved{color:var(--ok);border-color:color-mix(in srgb, var(--ok) 45%, var(--line))}
+.badge.annotated{color:var(--accent);border-color:color-mix(in srgb, var(--accent) 45%, var(--line))}
+.badge.dismissed{color:var(--bad);border-color:color-mix(in srgb, var(--bad) 45%, var(--line))}
+.badge.expired{color:var(--dim)}
+.tag.pending{color:var(--warn);border-color:color-mix(in srgb, var(--warn) 45%, var(--line))}
+.rvlist li.pending{border-left-color:var(--warn)}
+.rvlist li.approved{border-left-color:var(--ok)}
+.rvlist li.annotated{border-left-color:var(--accent)}
+.rvlist li.dismissed{border-left-color:var(--bad)}
 `
 
 // shellTmpl 是所有页面共用的外框：宽屏左栏导航、窄屏顶栏、内容区与页脚。
