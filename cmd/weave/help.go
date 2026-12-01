@@ -20,6 +20,7 @@ var cmdUsages = []cmdUsage{
 	{name: "show", use: "weave show <id>:<seq> [--radius 3]", desc: "按 <id>:<seq> 展开一条命中的上下文"},
 	{name: "export", use: "weave export --out <path.tar.gz> [--with-artifacts] [--json] | --list", desc: "打一个可整包搬走的备份：库的一致性快照 + wiki 仓库 +（可选）产物"},
 	{name: "serve", use: "weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]", desc: "起 HTTP API 与 Web UI，兼收 edge 上传"},
+	{name: "local", use: "weave local [--addr 127.0.0.1:0] [--data dir] [--no-open] [--bind-loopback-only]", desc: "单机即用：只监听 loopback、不鉴权，打印 URL 并开浏览器，前台阻塞到 Ctrl-C"},
 	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose] [--once] [--source fs|cmd --harness h --list-cmd c --fetch-cmd c]", desc: "把本机会话增量推给 hub：source=fs 扫文件系统，source=cmd 定期执行命令拿 JSON"},
 	{name: "ingest", use: "weave ingest <file.json> [--hub http://127.0.0.1:18080] [--token t]", desc: "把一份会话 JSON 推给 hub，不依赖 edge 与本机 harness 目录"},
 

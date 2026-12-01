@@ -32,6 +32,8 @@ func main() {
 		err = cmdShow(args)
 	case "serve":
 		err = cmdServe(args)
+	case "local":
+		err = cmdLocal(args)
 	case "edge":
 		err = cmdEdge(args)
 	case "ingest":
