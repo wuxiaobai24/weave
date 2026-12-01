@@ -166,10 +166,16 @@ h2{font-size:14px;margin:18px 0 8px;color:var(--dim);letter-spacing:.06em}
 .kv dt{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
 .kv dd{margin:0;overflow-wrap:anywhere}
 /* 会话详情：页头压到一行元信息，消息流按 terminal transcript 排版。 */
-.shead{position:relative;padding-right:8.5em;margin:0 0 6px}
+.shead{position:relative;padding-right:16em;margin:0 0 6px}
 .shead h1{font-size:17px;margin:0 0 4px}
-.shead .sraw{position:absolute;right:0;top:2px;font-size:12px;color:var(--dim)}
-.shead .sraw:hover{color:var(--accent)}
+/* 页头的右侧动作区：续接入口与原始文件入口并排，都压在标题右上。 */
+.shead .sacts{position:absolute;right:0;top:2px;display:flex;gap:10px;align-items:baseline}
+.shead .sacts .sraw{font-size:12px;color:var(--dim)}
+.shead .sacts .sraw:hover{color:var(--accent)}
+.shead .rcmd{padding:1px 8px;border-radius:5px;border:1px solid var(--line);background:var(--panel2);color:var(--accent);font:inherit;font-size:12px;cursor:pointer}
+.shead .rcmd:hover{border-color:var(--accent)}
+.shead .rno{font-size:11.5px;color:var(--faint)}
+.shead .rhint{margin:2px 0 0;color:var(--faint);font-size:11.5px;line-height:1.5}
 .smeta{margin:0;color:var(--dim);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 .slead{margin:8px 0 0;color:var(--dim);font-size:12.5px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sspan{margin:10px 0 0;color:var(--faint);font-size:11.5px;letter-spacing:.04em}
@@ -463,9 +469,10 @@ mark{background:var(--warn);color:var(--on-accent);border-radius:3px;padding:0 2
 .themes .chips i{width:22px;height:14px;border-radius:3px;border:1px solid var(--line);display:block}
 @media (max-width:760px){
   .layout{grid-template-columns:minmax(0,1fr);padding:12px}
-  .shead{padding-right:7.2em}
+  .shead{padding-right:14em}
+  .shead .sacts{gap:8px}
   .srow .st{display:none}
-  .shead .sraw{font-size:11.5px}
+  .shead .sacts .sraw,.shead .rcmd{font-size:11.5px}
   .hit .hmeta{font-size:10.5px}
   .tl-item{padding:6px 0 6px 10px}
   .wrap,.wiki,.conflict{grid-template-columns:minmax(0,1fr)}
@@ -674,9 +681,10 @@ const sessionTmpl = `{{define "body"}}
 <div class="narrow">
 <header class="shead">
   <h1 title="{{.S.Title}}">{{.Head}}</h1>
-{{with .SrcHref}}  <a class="sraw" href="{{.}}">打开原始文件 →</a>
-{{end}}  <p class="smeta">{{range $i, $m := .Meta}}{{if $i}} · {{end}}{{$m}}{{end}}</p>
-</header>
+  <div class="sacts">{{if .Resume.Supported}}<button type="button" class="rcmd" data-copy="{{.Resume.Command}}" title="{{.Resume.Command}}">复制续接命令</button>{{else if .Resume.Reason}}<span class="rno">不可续</span>{{end}}{{with .SrcHref}}<a class="sraw" href="{{.}}">打开原始文件 →</a>{{end}}</div>
+  <p class="smeta">{{range $i, $m := .Meta}}{{if $i}} · {{end}}{{$m}}{{end}}</p>
+{{with .Resume.Reason}}  <p class="rhint">{{.}}</p>
+{{end}}</header>
 {{with .Artifacts}}<section class="blk box" id="artifacts">
   <h2>产出物 · {{len .}}</h2>
   <ul>
@@ -707,7 +715,22 @@ const sessionTmpl = `{{define "body"}}
 {{if .Links.Newer}}  <a href="{{.Links.Newer}}" rel="next">加载更新 →</a>{{else}}  <span class="muted">加载更新 →</span>{{end}}
 </div>
 </div>
-{{end}}`
+{{if .Resume.Supported}}<script>
+// 只复制不执行：命令得在会话所在那台机器上跑，点一下只是把它放进剪贴板。
+// 事件委托挂在 [data-copy] 上，不写内联 onclick，模板以后套 CSP 也不用改这里。
+(function(){
+  Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'),function(b){
+    var label=b.textContent;
+    b.addEventListener('click',function(){
+      navigator.clipboard.writeText(b.getAttribute('data-copy')).then(function(){
+        b.textContent='已复制';
+        setTimeout(function(){b.textContent=label;},1500);
+      });
+    });
+  });
+})();
+</script>
+{{end}}{{end}}`
 
 // searchTmpl 是搜索结果的正文。
 const searchTmpl = `{{define "body"}}

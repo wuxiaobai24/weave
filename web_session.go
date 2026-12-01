@@ -121,6 +121,9 @@ type sessionDetailPage struct {
 	Head    string
 	Meta    []string
 	SrcHref string
+	// Resume 是页头右侧的续接入口：能续时是一个复制命令的按钮，
+	// 不能续时只给一句原因。
+	Resume  Resume
 	Summary string
 	Blocks  []tlBlock
 	Span    string

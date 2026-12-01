@@ -30,6 +30,8 @@ func main() {
 		err = cmdSearch(args)
 	case "show":
 		err = cmdShow(args)
+	case "resume":
+		err = cmdResume(args)
 	case "serve":
 		err = cmdServe(args)
 	case "local":

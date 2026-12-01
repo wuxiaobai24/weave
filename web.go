@@ -692,6 +692,12 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 	if srcPath != "" {
 		p.SrcHref = "/s/" + strconv.FormatInt(id, 10) + "/raw"
 	}
+	// 续接结论只读 sessions 表，出错说明库里读不到这一行，按 500 报。
+	p.Resume, err = ResumeByID(ctx, s.DB, id)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	arts, err := s.artifacts().List(ctx, id, 50)
 	if err != nil {
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
