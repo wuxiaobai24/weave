@@ -645,12 +645,16 @@ type LintReport struct {
 	NoSources   []string `json:"no_sources"`
 	BrokenLinks []string `json:"broken_links"`
 	Orphans     []string `json:"orphans"`
-	Fixed       []string `json:"fixed"`
+	// Drifted 是证据已经漂了的页面：它引用的那条消息内容变了，结论失去依据。
+	// 这类页单独成一类而不是并进无来源，因为处理方式不同 ——
+	// 无来源要补出处，漂移要重新核对原文，或者把引用改到新位置。
+	Drifted []string `json:"drifted"`
+	Fixed   []string `json:"fixed"`
 }
 
-// Clean 报告三张清单是否全空。
+// Clean 报告四张清单是否全空。
 func (r LintReport) Clean() bool {
-	return len(r.NoSources)+len(r.BrokenLinks)+len(r.Orphans) == 0
+	return len(r.NoSources)+len(r.BrokenLinks)+len(r.Orphans)+len(r.Drifted) == 0
 }
 
 // Lint 扫全库找无来源页、断链页与孤儿页。
@@ -669,6 +673,18 @@ func (w *Wiki) Lint(fix bool) (LintReport, error) {
 		srcs, refs := w.classifySources(body)
 		if len(srcs) == 0 {
 			rep.NoSources = append(rep.NoSources, it.Path)
+			if fix && w.storedStatus(it.Path) == PageStatusPublished {
+				if err := w.reindex(it.Path, body, refs, WriteOpts{Status: PageStatusDraft}); err != nil {
+					return rep, err
+				}
+				rep.Fixed = append(rep.Fixed, it.Path)
+			}
+		} else if drifted := driftedOf(refs); len(drifted) > 0 {
+			// 有 sources 但内容漂了：出处指向的已经不是当初那条消息。
+			// 这一页最需要人重新看一眼，所以清单里带上具体是哪条引用漂了。
+			for _, d := range drifted {
+				rep.Drifted = append(rep.Drifted, it.Path+" <- "+d)
+			}
 			if fix && w.storedStatus(it.Path) == PageStatusPublished {
 				if err := w.reindex(it.Path, body, refs, WriteOpts{Status: PageStatusDraft}); err != nil {
 					return rep, err

@@ -523,6 +523,7 @@ func printLint(rep weave.LintReport) {
 		items []string
 	}{
 		{"无来源页", rep.NoSources},
+		{"证据漂移页", rep.Drifted},
 		{"断链页", rep.BrokenLinks},
 		{"孤儿页", rep.Orphans},
 	}
@@ -542,7 +543,10 @@ func printLint(rep weave.LintReport) {
 		fmt.Println("lint: 干净")
 		return
 	}
-	fmt.Printf("\n共 %d 个问题\n", len(rep.NoSources)+len(rep.BrokenLinks)+len(rep.Orphans))
+	fmt.Printf("\n共 %d 个问题\n", len(rep.NoSources)+len(rep.Drifted)+len(rep.BrokenLinks)+len(rep.Orphans))
+	if len(rep.Drifted) > 0 {
+		fmt.Println("证据漂移：引用的消息内容已变，请重新核对原文，或把引用改到新位置（weave wiki patch）")
+	}
 }
 
 // reportWrite 打印写入结果、状态、告警与提示。

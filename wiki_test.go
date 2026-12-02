@@ -745,3 +745,72 @@ func TestWikiRebuildDemotesDrifted(t *testing.T) {
 		t.Fatalf("rebuild 后状态 = %q，期望降级为 draft", got)
 	}
 }
+
+// TestWikiLintReportsDrift 校验 lint 把证据漂移的页面列进自己的清单，
+// 并且 --fix 会把它降级：这类页在批量视角里必须看得见，否则漂移等于没检测。
+func TestWikiLintReportsDrift(t *testing.T) {
+	home, first := fixture(t)
+	dbPath := filepath.Join(t.TempDir(), "w.db")
+	ix, closer := newIndexer(t, home, dbPath)
+	defer closer()
+	if _, err := ix.Index(); err != nil {
+		t.Fatal(err)
+	}
+	w := &Wiki{Dir: filepath.Join(t.TempDir(), "wiki"), DB: ix.DB,
+		Now: func() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC) }}
+
+	var sid int64
+	if err := ix.DB.QueryRow(`SELECT id FROM sessions WHERE native_id='aaa'`).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	ref := itoa(sid) + ":0@" + eventFP(t, w, sid, 0)[:8]
+	if res, err := w.Write(WriteOpts{Path: "topics/strong.md",
+		Body: "<!-- weave:sources " + ref + " -->\n# 强引用\n\n有指纹的结论。\n"}); err != nil {
+		t.Fatal(err)
+	} else if res.Status != PageStatusPublished {
+		t.Fatalf("初始状态 = %q，期望 published", res.Status)
+	}
+
+	// 在文件最前面插一条：原 seq=0 的内容被挤走，强引用指到的已经是另一条消息。
+	write(t, first, `{"type":"session","id":"aaa","timestamp":"2026-01-01T00:00:00.000Z","cwd":"/proj"}
+{"type":"message","timestamp":"2026-01-01T00:00:00.500Z","message":{"role":"user","content":[{"type":"text","text":"新插入的一条"}]}}
+{"type":"message","timestamp":"2026-01-01T00:00:01.000Z","message":{"role":"user","content":[{"type":"text","text":"线上请求超时怎么查"}]}}
+`)
+	bumpMtime(t, first)
+	if _, err := ix.Index(); err != nil {
+		t.Fatal(err)
+	}
+
+	// 先把库里状态写回 published，模拟「发布之后源才变」的存量情形。
+	if _, err := ix.DB.Exec(`UPDATE pages SET status='published' WHERE path='topics/strong.md'`); err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := w.Lint(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Drifted) != 1 || !strings.Contains(rep.Drifted[0], "topics/strong.md") {
+		t.Fatalf("证据漂移清单 = %v", rep.Drifted)
+	}
+	if !strings.Contains(rep.Drifted[0], itoa(sid)+":0") {
+		t.Fatalf("漂移清单没有点名是哪条引用: %v", rep.Drifted)
+	}
+	if rep.Clean() {
+		t.Fatal("有漂移页时不该报干净")
+	}
+	if len(rep.Fixed) != 0 {
+		t.Fatalf("不带 --fix 不应降级: %v", rep.Fixed)
+	}
+
+	rep, err = w.Lint(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !contains(rep.Fixed, "topics/strong.md") {
+		t.Fatalf("--fix 没有降级漂移页: %v", rep.Fixed)
+	}
+	if got := w.storedStatus("topics/strong.md"); got != PageStatusDraft {
+		t.Fatalf("降级后状态 = %q，期望 draft", got)
+	}
+}
