@@ -1,8 +1,10 @@
 package weave
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"hash/crc32"
 	"io"
 	"net/http"
 	"os"
@@ -13,14 +15,16 @@ import (
 
 // maxBlock 是单次 ingest 允许的最大字节数。
 const maxBlock = 32 << 20
+const rawTempPrefix = ".ingest-"
 
 // ingestHeader 是 ingest 需要的请求头。
 const (
-	hdrMachine = "X-Weave-Machine"
-	hdrHarness = "X-Weave-Harness"
-	hdrPath    = "X-Weave-Path"
-	hdrOffset  = "X-Weave-Offset"
-	hdrSize    = "X-Weave-Size"
+	hdrMachine   = "X-Weave-Machine"
+	hdrHarness   = "X-Weave-Harness"
+	hdrPath      = "X-Weave-Path"
+	hdrOffset    = "X-Weave-Offset"
+	hdrSize      = "X-Weave-Size"
+	hdrTotalSize = "X-Weave-Total-Size"
 )
 
 // ingestResp 是成功时的响应体。
@@ -43,15 +47,15 @@ func writeNeedFull(w http.ResponseWriter, cur int64) {
 	_ = enc.Encode(needFullResp{NeedFull: true, Offset: cur})
 }
 
-// handleIngest 收一段原始字节，追加进 raw 归档并立刻重新索引该会话。
-//
-// 数据形状：body 是源文件 [offset, size) 这一段原始字节。
-// 模块边界：hub 只管字节落盘与解析，会话身份（sid）由解析出的 native_id 决定。
-// 不变量：raw 文件的字节序列恒等于 edge 端源文件的完整内容，因此同一段重复上传
-// 只会把同一个会话整份重写一遍，events 不会增殖。
+// handleIngest 归档 [offset, size) 的原始字节，并在收到完整文件时更新索引。
+// 旧客户端未发送总大小时，每个请求都代表当前文件的末尾。
 func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "bad_request", "ingest requires POST")
+		return
+	}
+	if s.Data == "" {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "raw archive directory is not configured")
 		return
 	}
 	machine := strings.TrimSpace(r.Header.Get(hdrMachine))
@@ -62,46 +66,23 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 	}
 	offset, offsetOK := int64Header(r, hdrOffset, true)
 	size, sizeOK := int64Header(r, hdrSize, true)
+	total := size
+	chunked := r.Header.Get(hdrTotalSize) != ""
+	if chunked {
+		var ok bool
+		total, ok = int64Header(r, hdrTotalSize, true)
+		if !ok || total < size {
+			writeError(w, http.StatusBadRequest, "bad_request", "X-Weave-Total-Size must be an integer >= X-Weave-Size")
+			return
+		}
+	}
 	if machine == "" || harness == "" || path == "" || !offsetOK || !sizeOK {
 		writeError(w, http.StatusBadRequest, "bad_request",
 			"X-Weave-Machine, X-Weave-Harness, X-Weave-Path, X-Weave-Offset and X-Weave-Size are required")
 		return
 	}
-	if offset < 0 || size < 0 || offset > size || size-offset > maxBlock {
+	if offset < 0 || size < offset || size-offset > maxBlock || (size == offset && size < total) {
 		writeError(w, http.StatusBadRequest, "bad_request", "offset/size out of range")
-		return
-	}
-
-	dest := RawPath(s.Data, machine, harness, path)
-	cur, err := fileSize(dest)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal", err.Error())
-		return
-	}
-	// 归档当前保存的是源文件的前 cur 个字节，本次块要从 offset 开始追加。
-	// 四种情形，其中只有第三种能无损追加：
-	//  1. offset == cur          —— 接着往后追加（首次上传、多次分块的后续块）
-	//  2. offset == 0 && cur!=size —— 归档是旧内容（文件变短或换了文件），截断重建
-	//  3. offset == 0 && cur==size —— 归档已经是这份完整内容（edge 丢了状态文件），
-	//     只需重新解析入库，不再写字节；这一条是幂等的关键，不能回 need_full，
-	//     否则两端会互相踢皮球永远不收敛。
-	//  4. 其他                    —— 两端位点真不一致，给 409 need_full
-	switch {
-	case offset == cur:
-		// 情形 1，直接追加。
-	case offset == 0 && cur != size:
-		if err := os.Remove(dest); err != nil && !errors.Is(err, os.ErrNotExist) {
-			writeError(w, http.StatusInternalServerError, "internal", err.Error())
-			return
-		}
-		cur = 0
-	case offset == 0:
-		// 情形 3：内容已齐，只重解析。
-		indexed := s.reindexIngest(machine, harness, dest)
-		writeJSON(w, ingestResp{Offset: cur, Indexed: indexed})
-		return
-	default:
-		writeNeedFull(w, cur)
 		return
 	}
 
@@ -115,46 +96,88 @@ func (s *Server) handleIngest(w http.ResponseWriter, r *http.Request) {
 			"body is "+strconv.Itoa(len(body))+" bytes, want "+strconv.FormatInt(want, 10))
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+	dest := RawPath(s.Data, machine, harness, path)
+	lock := &s.ingestLocks[crc32.ChecksumIEEE([]byte(dest))%uint32(len(s.ingestLocks))]
+	lock.Lock()
+	defer lock.Unlock()
+	cur, err := fileSize(dest)
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	if len(body) > 0 {
-		f, err := os.OpenFile(dest, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	switch {
+	case offset == 0:
+		err = replaceRawBlock(dest, body)
+	case offset == cur:
+		err = appendRawBlock(dest, offset, body)
+	case chunked && size <= cur && cur <= total:
+		// Acknowledgement may have been lost after writing this block.
+		var match bool
+		match, err = matchesRawBlock(dest, offset, body)
+		if err == nil && !match {
+			writeNeedFull(w, cur)
+			return
+		}
+	default:
+		writeNeedFull(w, cur)
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	indexed := size == total
+	if indexed {
+		ix := &Indexer{DB: s.DB}
+		_, err := ix.IndexFile(Job{Machine: machine, Harness: harness, Path: dest})
 		if err != nil {
+			s.logf("ingest: index %s: %v", dest, err)
 			writeError(w, http.StatusInternalServerError, "internal", err.Error())
 			return
 		}
-		_, werr := f.Write(body)
-		cerr := f.Close()
-		if werr != nil {
-			writeError(w, http.StatusInternalServerError, "internal", werr.Error())
-			return
-		}
-		if cerr != nil {
-			writeError(w, http.StatusInternalServerError, "internal", cerr.Error())
-			return
-		}
 	}
-
-	indexed := false
-	if s.Data != "" {
-		indexed = s.reindexIngest(machine, harness, dest)
-	}
-	writeJSON(w, ingestResp{Offset: offset + int64(len(body)), Indexed: indexed})
+	writeJSON(w, ingestResp{Offset: size, Indexed: indexed})
 }
 
-// reindexIngest 解析刚落到 raw 归档的文件并整份覆盖入库。
-func (s *Server) reindexIngest(machine, harness, dest string) bool {
-	if s.Data == "" {
-		return false
+func replaceRawBlock(dest string, body []byte) error {
+	dir := filepath.Dir(dest)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
 	}
-	ix := &Indexer{DB: s.DB}
-	if _, err := ix.IndexFile(Job{Machine: machine, Harness: harness, Path: dest}); err != nil {
-		s.logf("ingest: index %s: %v", dest, err)
-		return false
+	f, err := os.CreateTemp(dir, rawTempPrefix+"*")
+	if err != nil {
+		return err
 	}
-	return true
+	defer os.Remove(f.Name())
+	_, err = f.Write(body)
+	if err := errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), dest)
+}
+
+func appendRawBlock(dest string, offset int64, body []byte) error {
+	f, err := os.OpenFile(dest, os.O_WRONLY|os.O_APPEND, 0)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(body); err != nil {
+		err = errors.Join(err, f.Truncate(offset))
+	}
+	return errors.Join(err, f.Close())
+}
+
+func matchesRawBlock(dest string, offset int64, body []byte) (bool, error) {
+	f, err := os.Open(dest)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	stored := make([]byte, len(body))
+	if _, err := f.ReadAt(stored, offset); err != nil {
+		return false, err
+	}
+	return bytes.Equal(stored, body), nil
 }
 
 // fileSize 返回文件当前大小，不存在时返回 0。

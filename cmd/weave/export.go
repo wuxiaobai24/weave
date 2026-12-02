@@ -15,13 +15,14 @@ func cmdExport(args []string) error {
 	out := fs.String("out", "", "导出到的 .tar.gz 路径")
 	list := fs.Bool("list", false, "只列会打包什么、多大，不落盘")
 	withArtifacts := fs.Bool("with-artifacts", false, "把产物文件一并打包")
+	withRaw := fs.Bool("with-raw", false, "把 hub 归档的原始会话文件一并打包")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
-	if !*list && strings.TrimSpace(*out) == "" {
-		return fmt.Errorf("用法: weave export --out <path.tar.gz> [--with-artifacts] [--json] | --list")
+	if fs.NArg() != 0 || (!*list && strings.TrimSpace(*out) == "") {
+		return fmt.Errorf("用法: weave export (--out <path.tar.gz> | --list) [--with-artifacts] [--with-raw] [--json]")
 	}
 	if *list && strings.TrimSpace(*out) != "" {
 		return fmt.Errorf("--list 与 --out 二选一")
@@ -32,7 +33,7 @@ func cmdExport(args []string) error {
 		return err
 	}
 	defer db.Close()
-	opts := weave.ExportOpts{DB: db, Data: dir, WithArtifacts: *withArtifacts}
+	opts := weave.ExportOpts{DB: db, Data: dir, WithArtifacts: *withArtifacts, WithRaw: *withRaw}
 	if *list {
 		plan, err := weave.PlanExport(opts)
 		if err != nil {
@@ -59,6 +60,9 @@ func cmdExport(args []string) error {
 	fmt.Printf("已导出 %s（%s），会话 %d / 事件 %d / wiki %d / 产物 %d\n",
 		res.Path, weave.ArtifactSize(res.Bytes), res.Meta.Sessions, res.Meta.Events,
 		res.Meta.Wiki, res.Meta.Artifacts)
+	if *withRaw {
+		fmt.Printf("原始会话文件 %d 个\n", res.Meta.RawFiles)
+	}
 	return nil
 }
 

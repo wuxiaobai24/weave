@@ -22,6 +22,7 @@ func cmdEdge(args []string) error {
 	verbose := fs.Bool("verbose", false, "输出 debug 日志（同 -v）")
 	shortV := fs.Bool("v", false, "输出 debug 日志（同 --verbose）")
 	once := fs.Bool("once", false, "只跑一轮就退出，配合 cron/systemd 定时唤起")
+	resync := fs.Bool("resync", false, "fs 源：忽略已保存的位点，重传会话文件")
 	source := fs.String("source", "fs", "数据源：fs 扫文件系统，cmd 定期执行命令")
 	listCmd := fs.String("list-cmd", "", "cmd 源：返回会话列表 JSON 的命令")
 	fetchCmd := fs.String("fetch-cmd", "", "cmd 源：返回某会话消息 JSON 的命令，支持 {sid} {offset} {limit}")
@@ -49,7 +50,7 @@ func cmdEdge(args []string) error {
 	src := strings.TrimSpace(*source)
 	switch src {
 	case "fs":
-		e := &weave.Edge{Hub: *hub, Token: tok, Machine: *machine, Home: *home, Log: log}
+		e := &weave.Edge{Hub: *hub, Token: tok, Machine: *machine, Home: *home, Log: log, Resync: *resync}
 		if e.Machine == "" {
 			e.Machine = hostnameOr("unknown")
 		}
@@ -65,6 +66,9 @@ func cmdEdge(args []string) error {
 		}
 		return runEdgeLoop(ctx, log, func() error { return e.Run(ctx) })
 	case "cmd":
+		if *resync {
+			return fmt.Errorf("--resync 适用于 --source fs")
+		}
 		c := &weave.EdgeCmd{
 			Hub: *hub, Token: tok, Machine: *machine, Home: *home,
 			Harness: strings.TrimSpace(*harness), ListCmd: *listCmd, FetchCmd: *fetchCmd,

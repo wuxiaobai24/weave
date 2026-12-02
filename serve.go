@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -21,7 +22,7 @@ const HandlerTimeout = 10 * time.Second
 const summaryRunes = 300
 
 // Server 承载查询 API 与采集入口。Token 与 Users 都为空表示不鉴权。
-// Data 是数据目录（raw 归档所在），为空时 ingest 只写库不落盘。
+// Data 是数据目录。为空时仅支持结构化会话采集。
 type Server struct {
 	DB *sql.DB
 	// Token 是单 token 模式下的凭据；Author 是它对应的署名，为空按 human。
@@ -34,6 +35,8 @@ type Server struct {
 	Now func() time.Time
 	// edges 是已注册的 edge 连接，ingest 与 WS 都会用到。
 	edges edgeRegistry
+	// 同一 raw 路径的归档与索引按顺序更新。
+	ingestLocks [64]sync.Mutex
 	// Logf 接收采集链路的告警；为空时丢弃。
 	Logf func(format string, args ...any)
 }
@@ -141,7 +144,7 @@ func writeCORS(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
 	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Weave-Machine, X-Weave-Harness, X-Weave-Path, X-Weave-Offset, X-Weave-Size")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Weave-Machine, X-Weave-Harness, X-Weave-Path, X-Weave-Offset, X-Weave-Size, X-Weave-Total-Size")
 	h.Set("Access-Control-Max-Age", "600")
 }
 
@@ -188,8 +191,8 @@ func sessionID(path string) (int64, bool) {
 	return id, true
 }
 
-// sessionJSON 是会话在 API 里的形状。
-type sessionJSON struct {
+// SessionSummary 是 CLI 与 API 共用的会话摘要。
+type SessionSummary struct {
 	ID        int64  `json:"id"`
 	Machine   string `json:"machine"`
 	Harness   string `json:"harness"`
@@ -201,8 +204,8 @@ type sessionJSON struct {
 	NMsg      int    `json:"n_msg"`
 }
 
-func toSessionJSON(s Session) sessionJSON {
-	return sessionJSON{ID: s.ID, Machine: s.Machine, Harness: s.Harness, Title: s.Title,
+func (s Session) Summary() SessionSummary {
+	return SessionSummary{ID: s.ID, Machine: s.Machine, Harness: s.Harness, Title: s.Title,
 		Cwd: s.Cwd, Model: s.Model, StartedAt: s.StartedAt, EndedAt: s.EndedAt, NMsg: s.NMsg}
 }
 
@@ -242,8 +245,8 @@ func intParam(r *http.Request, name string, def, min int) (int, error) {
 	return n, nil
 }
 
-// parseSince 接受 7d / 24h / RFC3339，返回 tsLayout 格式的 UTC 下界。
-func parseSince(v string, now time.Time) (string, error) {
+// ParseSince 接受 7d / 24h / RFC3339，返回可用于会话查询的 UTC 下界。
+func ParseSince(v string, now time.Time) (string, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
 		return "", nil
@@ -263,22 +266,28 @@ func parseSpan(v string) (time.Duration, bool) {
 		return 0, false
 	}
 	digits := v[:len(v)-1]
-	unit := v[len(v)-1:]
 	n, err := strconv.ParseInt(digits, 10, 64)
 	if err != nil || n <= 0 {
 		return 0, false
 	}
-	switch unit {
-	case "d":
-		return time.Duration(n) * 24 * time.Hour, true
-	case "h":
-		return time.Duration(n) * time.Hour, true
-	case "m":
-		return time.Duration(n) * time.Minute, true
-	case "s":
-		return time.Duration(n) * time.Second, true
+	var unit time.Duration
+	switch v[len(v)-1] {
+	case 'd':
+		unit = 24 * time.Hour
+	case 'h':
+		unit = time.Hour
+	case 'm':
+		unit = time.Minute
+	case 's':
+		unit = time.Second
+	default:
+		return 0, false
 	}
-	return 0, false
+	const maxDuration = time.Duration(1<<63 - 1)
+	if time.Duration(n) > maxDuration/unit {
+		return 0, false
+	}
+	return time.Duration(n) * unit, true
 }
 
 // searchResultJSON 是 /v1/search 的一条命中。
@@ -313,7 +322,7 @@ func (s *Server) handleSearch(ctx context.Context, w http.ResponseWriter, r *htt
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	since, err := parseSince(r.URL.Query().Get("since"), s.now())
+	since, err := ParseSince(r.URL.Query().Get("since"), s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -363,7 +372,7 @@ func (s *Server) handleSessions(ctx context.Context, w http.ResponseWriter, r *h
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	since, err := parseSince(r.URL.Query().Get("since"), s.now())
+	since, err := ParseSince(r.URL.Query().Get("since"), s.now())
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -385,13 +394,13 @@ func (s *Server) handleSessions(ctx context.Context, w http.ResponseWriter, r *h
 		writeError(w, http.StatusInternalServerError, "internal", err.Error())
 		return
 	}
-	out := make([]sessionJSON, 0, len(list))
+	out := make([]SessionSummary, 0, len(list))
 	for _, it := range list {
-		out = append(out, toSessionJSON(it))
+		out = append(out, it.Summary())
 	}
 	writeJSON(w, struct {
-		Total    int           `json:"total"`
-		Sessions []sessionJSON `json:"sessions"`
+		Total    int              `json:"total"`
+		Sessions []SessionSummary `json:"sessions"`
 	}{total, out})
 }
 
@@ -441,9 +450,9 @@ func (s *Server) handleSession(ctx context.Context, w http.ResponseWriter, r *ht
 		out = append(out, item)
 	}
 	writeJSON(w, struct {
-		Session sessionJSON `json:"session"`
-		Events  []eventJSON `json:"events"`
-	}{toSessionJSON(sess), out})
+		Session SessionSummary `json:"session"`
+		Events  []eventJSON    `json:"events"`
+	}{sess.Summary(), out})
 }
 
 // timelineItemJSON 是活动流的一条。

@@ -27,7 +27,6 @@ const (
 	edgeBackoffMax   = 60 * time.Second
 	// edgeDialTimeout 是单次 WS 握手的上限。
 	edgeDialTimeout = 10 * time.Second
-	// edgeStateRel 是状态文件相对 $HOME 的位置。
 	// edgeStateRel 是状态文件相对 --home 的位置。
 	edgeStateRel = ".weave/edge-state.json"
 	// rawRootRel 是 hub 归档区相对 --home 的位置。edge 不能把自己的归档当源，
@@ -44,6 +43,7 @@ type EdgeFile struct {
 	Harness string
 	Inode   int64
 	Size    int64
+	MTime   int64
 }
 
 // ScanEdge 枚举 $HOME 下 5 种 harness 的会话文件，按路径排序。
@@ -61,7 +61,7 @@ func ScanEdge(home string) ([]EdgeFile, error) {
 			if err != nil || fi.IsDir() {
 				continue
 			}
-			out = append(out, EdgeFile{Path: p, Harness: s.Harness, Inode: inodeOf(fi), Size: fi.Size()})
+			out = append(out, EdgeFile{Path: p, Harness: s.Harness, Inode: inodeOf(fi), Size: fi.Size(), MTime: fi.ModTime().UnixNano()})
 		}
 	}
 	return out, nil
@@ -80,18 +80,19 @@ type edgeFileState struct {
 	Inode  int64 `json:"inode"`
 	Size   int64 `json:"size"`
 	Offset int64 `json:"offset"`
+	MTime  int64 `json:"mtime,omitempty"`
 }
 
 // edgeState 是 <home>/.weave/edge-state.json 的形状。
 type edgeState struct {
 	Machine string                    `json:"machine"`
+	Hub     string                    `json:"hub,omitempty"`
 	Files   map[string]*edgeFileState `json:"files"`
 }
 
 // ingestResponse 是 hub 对一段上传的答复。
 type ingestResponse struct {
 	Offset   int64 `json:"offset"`
-	Indexed  bool  `json:"indexed"`
 	NeedFull bool  `json:"need_full"`
 }
 
@@ -108,6 +109,7 @@ type Edge struct {
 	Interval time.Duration
 	Log      *slog.Logger
 	HTTP     *http.Client
+	Resync   bool // 忽略已保存的上传位点，从头同步
 
 	state     edgeState
 	ingestURL string
@@ -211,7 +213,10 @@ func endpointURL(hub, plainScheme, secureScheme, path string) (string, error) {
 
 // loadState 读状态文件；不存在时得到空状态。
 func (e *Edge) loadState() error {
-	e.state = edgeState{Machine: e.Machine, Files: map[string]*edgeFileState{}}
+	e.state = edgeState{Machine: e.Machine, Hub: e.ingestURL, Files: map[string]*edgeFileState{}}
+	if e.Resync {
+		return nil
+	}
 	b, err := os.ReadFile(e.statePath)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -222,12 +227,11 @@ func (e *Edge) loadState() error {
 	if err := json.Unmarshal(b, &e.state); err != nil {
 		return fmt.Errorf("解析 %s: %w", e.statePath, err)
 	}
-	if e.state.Files == nil {
+	if e.state.Files == nil || (e.state.Machine != "" && e.state.Machine != e.Machine) ||
+		(e.state.Hub != "" && e.state.Hub != e.ingestURL) {
 		e.state.Files = map[string]*edgeFileState{}
 	}
-	if e.state.Machine == "" {
-		e.state.Machine = e.Machine
-	}
+	e.state.Machine, e.state.Hub = e.Machine, e.ingestURL
 	return nil
 }
 
@@ -316,12 +320,13 @@ func (e *Edge) scanOnce(ctx context.Context) (int, error) {
 // syncFile 把单个文件补齐到最新，返回是否发生了上传。
 func (e *Edge) syncFile(ctx context.Context, f EdgeFile) (bool, error) {
 	st := e.state.Files[f.Path]
-	if st == nil || st.Inode != f.Inode || f.Size < st.Offset {
-		// 第一次见 / 换了 inode / 文件变短：位点归零。
+	if st == nil || st.Inode != f.Inode || f.Size < st.Offset ||
+		(f.Size == st.Size && st.MTime != 0 && st.MTime != f.MTime) {
+		// 新文件、inode 替换、缩短或等长改写时，从头同步。
 		st = &edgeFileState{Inode: f.Inode, Size: 0, Offset: 0}
 		e.state.Files[f.Path] = st
 	}
-	st.Size = f.Size
+	st.Size, st.MTime = f.Size, f.MTime
 	if f.Size <= st.Offset {
 		return false, nil
 	}
@@ -329,7 +334,8 @@ func (e *Edge) syncFile(ctx context.Context, f EdgeFile) (bool, error) {
 	uploaded := false
 	resends := 0
 	for st.Offset < f.Size {
-		next, err := e.upload(ctx, f, st.Offset, f.Size)
+		end := st.Offset + min(int64(maxBlock), f.Size-st.Offset)
+		next, err := e.upload(ctx, f, st.Offset, end)
 		if errors.Is(err, errNeedFull) {
 			if resends++; resends > 2 {
 				return uploaded, fmt.Errorf("%s: hub 连续要求重传", f.Path)
@@ -370,6 +376,7 @@ func (e *Edge) upload(ctx context.Context, f EdgeFile, offset, size int64) (int6
 	req.Header.Set(hdrPath, url.PathEscape(f.Path))
 	req.Header.Set(hdrOffset, fmt.Sprint(offset))
 	req.Header.Set(hdrSize, fmt.Sprint(size))
+	req.Header.Set(hdrTotalSize, fmt.Sprint(f.Size))
 	if e.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+e.Token)
 	}
@@ -394,6 +401,9 @@ func (e *Edge) upload(ctx context.Context, f EdgeFile, offset, size int64) (int6
 	}
 	if r.NeedFull {
 		return offset, errNeedFull
+	}
+	if r.Offset != size {
+		return offset, fmt.Errorf("上传 %s: hub 确认位点 %d，期望 %d", f.Path, r.Offset, size)
 	}
 	return r.Offset, nil
 }

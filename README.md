@@ -17,10 +17,12 @@
 
 ## 它能干什么
 
-- **搜历史**：`weave search "nginx 502"` 跨全机和全部 harness，命中带 `<id>:<seq>` 和原始文件行号
+- **搜历史**：`weave search "nginx 502"` 跨机器和 harness，命中带 `<id>:<seq>` 和原始文件行号。`weave sessions` 可以按机器、harness 和时间浏览会话。
 - **沉淀结论**：wiki 用 Markdown + git，支持 `[[双链]]`、段落批注、来源回跳、图表围栏
 - **交付文件**：agent 产出 HTML/图片/PDF 后 `weave artifact put`，人点链接就能看（沙箱隔离）
 - **代码评审**：对 git diff 开评审线，行内批注、四种 disposition
+- **消息收件箱**：agent 可发送通知或请求决策，人可以在 Web 中阅读和回复
+- **备份与恢复**：导出 SQLite 快照和 Wiki 历史，可选带上产物和 hub 原始日志。支持校验备份与恢复到新目录。
 - **agent 自己会用**：装一份 SKILL.md，claude/codex/pi 就会自己搜历史、写 wiki
 
 ## 快速开始
@@ -46,8 +48,9 @@ weave serve --addr 127.0.0.1:18080
 ### 3. 灌数据
 
 ```bash
-weave index          # 扫描本机的 harness 会话目录，增量入索引
+weave index          # 扫描本机 harness 会话与数据目录中的 raw 归档
 weave stats          # 看收了多少
+weave sessions --since 7d --limit 10
 weave search "超时"   # 搜一下
 ```
 
@@ -72,7 +75,7 @@ loginctl enable-linger $USER      # 登出也活
 weave edge --hub wss://hub.example.com --token <token> --machine mac-mini
 ```
 
-edge 只出网、不开端口，不需要在防火墙上放行任何东西。它每 2 秒扫一遍本机会话目录，按 byte offset 增量推送。
+edge 只出网、不开端口，不需要在防火墙上放行任何东西。它默认每 2 秒扫一遍本机会话目录，以最多 32 MiB 的块按字节位点增量推送。恢复旧备份后，文件源可以用原来的 `--hub`、`--machine` 和 `--token` 加上 `--once --resync` 重传本机仍保留的会话。
 
 ### 没有文件系统的机器
 
@@ -86,6 +89,18 @@ weave edge --source cmd --machine phone --harness minis --interval 60s \
 
 edge 会按 `{offset}` 续传，状态存在 `~/.weave-edge/cmd-<harness>.json`。
 配合 `--once` 可以被 cron/定时器唤起，跑一轮就退出。
+
+## 备份与迁移
+
+```bash
+weave export --list --with-artifacts --with-raw
+weave export --out backup.tar.gz --with-artifacts --with-raw
+weave restore backup.tar.gz --check
+weave restore backup.tar.gz --data ./restored-weave
+weave serve --data ./restored-weave
+```
+
+导出默认包含 SQLite 和 Wiki Git 仓库。`--with-artifacts` 加入产物文件，`--with-raw` 加入 hub 收到的会话原文。若需要数据库、Wiki 和文件在同一个写入时点，请在导出前暂停 hub 和其他写入进程。`--check` 校验压缩包和 SQLite 快照。恢复要求 `--data` 指向尚不存在的目录，并自动更新包内原始会话的路径。`token` 和 `users.tsv` 需要在目标环境重新配置。
 
 ## 让 agent 会用
 
@@ -107,6 +122,7 @@ weave artifact put ./report.html        # 产出文件交给人，而不是贴�
 # 会话
 weave index [--force] [--harness h] [--machine m]
 weave stats
+weave sessions [--machine m] [--harness h] [--since 7d] [--limit 30] [--offset 0] [--json]
 weave search "q" [--in all|sessions|wiki|artifacts] [--limit 20] [--json]
 weave show <id>:<seq> [--radius 3]
 
@@ -133,7 +149,8 @@ weave review submit <id> --verdict request_changes --summary "…"
 weave serve --addr 0.0.0.0:18080
 weave edge --hub wss://… --token t [--machine m] [--source fs|cmd]
 weave ingest <file.json>          # 任意客户端用 HTTP 推一个会话
-weave export --out backup.tar.gz  # 整库备份（VACUUM INTO 一致性快照）
+weave export --out backup.tar.gz [--with-artifacts] [--with-raw]
+weave restore backup.tar.gz --check | --data <new-dir>
 ```
 
 ## 配置

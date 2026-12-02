@@ -16,11 +16,13 @@ type cmdUsage struct{ group, name, use, desc string }
 var cmdUsages = []cmdUsage{
 	{name: "index", use: "weave index [--force] [--harness h[,...]] [--machine m[,...]]", desc: "扫描本机与归档目录的会话文件，增量解析入库"},
 	{name: "stats", use: "weave stats", desc: "各 harness 的会话数、事件数、字符数与时间跨度"},
+	{name: "sessions", use: "weave sessions [--machine m] [--harness h] [--since 7d] [--limit 30] [--offset 0] [--json] [--data dir]", desc: "按机器、harness 和开始时间浏览会话，支持分页"},
 	{name: "search", use: `weave search "<query>" [--in all|sessions|wiki|artifacts] [--limit 20] [--machine m] [--harness h] [--kind k] [--json]`, desc: "全文检索，覆盖会话 / wiki / 产物，会话命中带 <id>:<seq> 与原始文件行号"},
 	{name: "show", use: "weave show <id>:<seq> [--radius 3]", desc: "按 <id>:<seq> 展开一条命中的上下文"},
-	{name: "export", use: "weave export --out <path.tar.gz> [--with-artifacts] [--json] | --list", desc: "打一个可整包搬走的备份：库的一致性快照 + wiki 仓库 +（可选）产物"},
+	{name: "export", use: "weave export (--out <path.tar.gz> | --list) [--with-artifacts] [--with-raw] [--json] [--data dir]", desc: "备份 SQLite、Wiki 与可选的产物和原始会话文件"},
+	{name: "restore", use: "weave restore <path.tar.gz> (--data <new-dir> | --check) [--json]", desc: "校验备份，或将其恢复到一个新数据目录"},
 	{name: "serve", use: "weave serve [--addr 127.0.0.1:18080] [--token t] [--no-auth] [--data dir]", desc: "起 HTTP API 与 Web UI，兼收 edge 上传"},
-	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose] [--once] [--source fs|cmd --harness h --list-cmd c --fetch-cmd c]", desc: "把本机会话增量推给 hub：source=fs 扫文件系统，source=cmd 定期执行命令拿 JSON"},
+	{name: "edge", use: "weave edge --hub ws://127.0.0.1:18080 --token t [--machine m1] [--home dir] [--verbose] [--once] [--interval 2s] [--source fs [--resync] | --source cmd --harness h --list-cmd c --fetch-cmd c]", desc: "把本机会话增量推给 hub：source=fs 扫文件系统，source=cmd 定期执行命令拿 JSON"},
 	{name: "ingest", use: "weave ingest <file.json> [--hub http://127.0.0.1:18080] [--token t]", desc: "把一份会话 JSON 推给 hub，不依赖 edge 与本机 harness 目录"},
 
 	{group: "产物", name: "artifact put", use: "weave artifact put <file> [--title T] [--session <id>|last|none] [--hub-base url] [--json]", desc: "把一个文件复制进产物库，--session last 自动关联本机最近会话，打印可访问的 URL"},

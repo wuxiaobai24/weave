@@ -531,7 +531,7 @@ func (s *Server) handleWebSessions(ctx context.Context, w http.ResponseWriter, r
 		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
 		return
 	}
-	since, err := parseSince(queryValue(r, "since"), s.now())
+	since, err := ParseSince(queryValue(r, "since"), s.now())
 	if err != nil {
 		s.renderError(ctx, w, http.StatusBadRequest, err.Error())
 		return

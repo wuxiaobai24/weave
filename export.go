@@ -15,8 +15,7 @@ import (
 	"time"
 )
 
-// backupRoot 是包内唯一的顶层目录。解包后它本身就是一份数据目录，
-// 换名 + 重启即可恢复，不需要 import 子命令。
+// backupRoot 是包内唯一的顶层目录。
 const backupRoot = "weave-backup"
 
 // 包内的固定项名，相对 backupRoot。
@@ -25,6 +24,7 @@ const (
 	backupMetaName = "meta.json"
 	backupWikiDir  = "wiki"
 	backupArtifact = "artifacts"
+	backupRawDir   = "raw"
 )
 
 // ExportOpts 是一次导出（或试算清单）的输入。
@@ -37,6 +37,8 @@ type ExportOpts struct {
 	Out string
 	// WithArtifacts 为真时把内容寻址的产物文件一并打包。
 	WithArtifacts bool
+	// WithRaw 为真时一并打包 hub 收到的原始会话文件。
+	WithRaw bool
 	// Now 供测试替换时钟。
 	Now func() time.Time
 }
@@ -49,6 +51,8 @@ type BackupMeta struct {
 	Events    int    `json:"events"`
 	Wiki      int    `json:"wiki"`
 	Artifacts int    `json:"artifacts"`
+	RawFiles  int    `json:"raw_files,omitempty"`
+	RawRoot   string `json:"raw_root,omitempty"`
 }
 
 // ExportEntry 是清单里的一项：目录聚合成一行，附文件数与字节数。
@@ -75,10 +79,8 @@ type ExportResult struct {
 
 // 采集清单时的目录项名，CLI 与 JSON 共用。
 const (
-	entryMeta  = backupRoot + "/" + backupMetaName
-	entryDB    = backupRoot + "/" + backupDBName
-	entryWiki  = backupRoot + "/" + backupWikiDir + "/"
-	entryArtis = backupRoot + "/" + backupArtifact + "/"
+	entryMeta = backupRoot + "/" + backupMetaName
+	entryDB   = backupRoot + "/" + backupDBName
 )
 
 // PlanExport 数一遍这次导出会打包什么。
@@ -104,19 +106,10 @@ func PlanExport(o ExportOpts) (ExportPlan, error) {
 		return plan, err
 	}
 	plan.Entries = append(plan.Entries, ExportEntry{Name: entryDB, Files: 1, Bytes: dbBytes})
-	dirs := []struct {
-		name string
-		dir  string
-		want bool
-	}{
-		// wiki 连同 .git 一起打包，所以体积统计也把 .git 算进去。
-		{entryWiki, WikiDir(o.Data), true},
-		{entryArtis, ArtifactDir(o.Data), o.WithArtifacts},
-	}
-	for _, d := range dirs {
-		e := ExportEntry{Name: d.name}
-		if d.want {
-			files, bytes, err := dirStats(d.dir, false)
+	for _, item := range backupSources(o) {
+		e := ExportEntry{Name: backupRoot + "/" + item.name + "/"}
+		if item.want {
+			files, bytes, err := dirStats(item.src, item.name == backupRawDir)
 			if err != nil {
 				return plan, err
 			}
@@ -154,10 +147,20 @@ func exportMeta(o ExportOpts) (BackupMeta, error) {
 			return BackupMeta{}, err
 		}
 	}
-	return BackupMeta{
+	meta := BackupMeta{
 		At: now().UTC().Format(tsLayout), Version: Version,
 		Sessions: sessions, Events: events, Wiki: wiki, Artifacts: artifacts,
-	}, nil
+	}
+	if o.WithRaw {
+		meta.RawRoot = filepath.Join(DataDir(o.Data), backupRawDir)
+		meta.RawFiles, err = countFiles(meta.RawRoot, func(_ string, e fs.DirEntry) bool {
+			return !pendingRawFile(e)
+		})
+		if err != nil {
+			return BackupMeta{}, err
+		}
+	}
+	return meta, nil
 }
 
 // jsonSize 是 meta.json 打出来后占的字节数。
@@ -182,15 +185,19 @@ func snapshotSize(db *sql.DB) (int64, error) {
 }
 
 // dirStats 统计目录下普通文件的文件数与总字节数；目录不存在时算空。
-// skipGit 为真时不计 .git，用于只关心内容的统计。
-func dirStats(dir string, skipGit bool) (int, int64, error) {
+func dirStats(dir string, raw bool) (int, int64, error) {
 	files := 0
 	var bytes int64
-	err := walkFiles(dir, skipGit, func(p string, e fs.DirEntry) error {
-		files++
-		if info, err := e.Info(); err == nil {
-			bytes += info.Size()
+	err := walkFiles(dir, false, func(_ string, e fs.DirEntry) error {
+		if raw && pendingRawFile(e) {
+			return nil
 		}
+		info, err := e.Info()
+		if err != nil {
+			return err
+		}
+		files++
+		bytes += info.Size()
 		return nil
 	})
 	return files, bytes, err
@@ -254,6 +261,10 @@ func Export(o ExportOpts) (ExportResult, error) {
 	if err := os.MkdirAll(filepath.Dir(outAbs), 0o755); err != nil {
 		return res, err
 	}
+	sources := backupSources(o)
+	if err := checkArchiveOutput(filepath.Dir(outAbs), sources); err != nil {
+		return res, err
+	}
 	// 临时区放在目标同目录，快照与 .tmp 都在同一个文件系统上，rename 才是原子的。
 	tmpDir, err := os.MkdirTemp(filepath.Dir(outAbs), ".weave-export-*")
 	if err != nil {
@@ -267,9 +278,18 @@ func Export(o ExportOpts) (ExportResult, error) {
 	if _, err := o.DB.Exec(`VACUUM INTO ?`, snap); err != nil {
 		return res, fmt.Errorf("库快照失败: %w", err)
 	}
-	meta, err := exportMeta(o)
+	snapshot, err := openBackupDB(snap, "ro")
 	if err != nil {
 		return res, err
+	}
+	o.DB = snapshot
+	meta, err := exportMeta(o)
+	closeErr := snapshot.Close()
+	if err != nil {
+		return res, err
+	}
+	if closeErr != nil {
+		return res, closeErr
 	}
 	metaBody, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
@@ -280,22 +300,17 @@ func Export(o ExportOpts) (ExportResult, error) {
 		return res, err
 	}
 
-	tmpTar := outAbs + ".tmp"
-	f, err := os.Create(tmpTar)
+	tmpTar := filepath.Join(tmpDir, "archive.tar.gz")
+	f, err := os.OpenFile(tmpTar, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return res, err
 	}
-	defer func() {
-		f.Close()
-		os.Remove(tmpTar)
-	}()
-	if err := writeArchive(f, []archiveItem{
+	defer f.Close()
+	items := []archiveItem{
 		{src: metaFile, name: backupMetaName, want: true},
 		{src: snap, name: backupDBName, want: true},
-		// wiki 目录整体打包，含 .git，解包后连历史都在。
-		{src: WikiDir(o.Data), name: backupWikiDir, want: true},
-		{src: ArtifactDir(o.Data), name: backupArtifact, want: o.WithArtifacts},
-	}); err != nil {
+	}
+	if err := writeArchive(f, append(items, sources...)); err != nil {
 		return res, err
 	}
 	if err := f.Close(); err != nil {
@@ -312,24 +327,61 @@ func Export(o ExportOpts) (ExportResult, error) {
 	return res, nil
 }
 
+func checkArchiveOutput(parent string, sources []archiveItem) error {
+	parent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return err
+	}
+	for _, src := range sources {
+		if !src.want {
+			continue
+		}
+		root, err := filepath.Abs(src.src)
+		if err != nil {
+			return err
+		}
+		root, err = filepath.EvalSymlinks(root)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if rel, err := filepath.Rel(root, parent); err == nil && filepath.IsLocal(rel) {
+			return fmt.Errorf("导出路径位于正在打包的目录中: %s", root)
+		}
+	}
+	return nil
+}
+
 // archiveItem 是打包清单里的一项：单个文件或一个目录。
 type archiveItem struct {
 	// src 是磁盘上的源，name 是包内的相对路径（不含 backupRoot 前缀）。
-	src string
-	// name 为空表示把目录内容铺到包根，用于单文件项。
+	src  string
 	name string
 	// want 为假时整项跳过，用于可选目录。
 	want bool
-	// skipGit 为真时跳过 .git，wiki 需要保留历史，所以默认是假。
-	skipGit bool
+}
+
+func backupSources(o ExportOpts) []archiveItem {
+	items := []archiveItem{
+		{src: WikiDir(o.Data), name: backupWikiDir, want: true},
+		{src: ArtifactDir(o.Data), name: backupArtifact, want: o.WithArtifacts},
+	}
+	if o.WithRaw {
+		items = append(items, archiveItem{src: filepath.Join(DataDir(o.Data), backupRawDir), name: backupRawDir, want: true})
+	}
+	return items
+}
+
+func pendingRawFile(e fs.DirEntry) bool {
+	return !e.IsDir() && strings.HasPrefix(e.Name(), rawTempPrefix)
 }
 
 // writeArchive 把清单写成 tar.gz。文件内容一律流式拷贝，不整块读进内存。
 func writeArchive(w io.Writer, items []archiveItem) error {
 	gz := gzip.NewWriter(w)
-	defer gz.Close()
 	tw := tar.NewWriter(gz)
-	defer tw.Close()
 	// 前提条件：根目录条目先写，解包工具才不会因为父目录不存在而报错。
 	if err := tw.WriteHeader(&tar.Header{
 		Typeflag: tar.TypeDir, Name: backupRoot + "/", Mode: 0o755,
@@ -345,7 +397,10 @@ func writeArchive(w io.Writer, items []archiveItem) error {
 			return err
 		}
 	}
-	return nil
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return gz.Close()
 }
 
 // addToArchive 把一项写进包；目录递归展开，每一项都带自己的目录条目。
@@ -358,11 +413,17 @@ func addToArchive(tw *tar.Writer, it archiveItem) error {
 		return err
 	}
 	if !info.IsDir() {
-		return writeFileEntry(tw, it.src, it.name, info)
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		return writeFileEntry(tw, it.src, it.name)
 	}
 	return filepath.WalkDir(it.src, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if it.name == backupRawDir && pendingRawFile(d) {
+			return nil
 		}
 		rel, err := filepath.Rel(it.src, p)
 		if err != nil {
@@ -373,11 +434,12 @@ func addToArchive(tw *tar.Writer, it archiveItem) error {
 			name = path.Join(name, filepath.ToSlash(rel))
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" && it.skipGit {
-				return filepath.SkipDir
+			info, err := d.Info()
+			if err != nil {
+				return err
 			}
 			// 空目录也留一条，解包出来的结构才与源一致。
-			hdr, err := tar.FileInfoHeader(info0(d), "")
+			hdr, err := tar.FileInfoHeader(info, "")
 			if err != nil {
 				return err
 			}
@@ -388,39 +450,21 @@ func addToArchive(tw *tar.Writer, it archiveItem) error {
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		fi, err := d.Info()
-		if err != nil {
-			return err
-		}
-		return writeFileEntry(tw, p, name, fi)
+		return writeFileEntry(tw, p, name)
 	})
 }
 
-// info0 把目录项取成 FileInfo；取不到时退回一个最小描述，只影响权限位。
-func info0(d fs.DirEntry) fs.FileInfo {
-	if fi, err := d.Info(); err == nil {
-		return fi
-	}
-	return dirInfo{name: d.Name()}
-}
-
-// dirInfo 是没有 stat 结果时的目录占位，只提供 tar 需要的字段。
-type dirInfo struct{ name string }
-
-func (d dirInfo) Name() string       { return d.name }
-func (d dirInfo) Size() int64        { return 0 }
-func (d dirInfo) Mode() fs.FileMode  { return fs.ModeDir | 0o755 }
-func (d dirInfo) ModTime() time.Time { return time.Now() }
-func (d dirInfo) IsDir() bool        { return true }
-func (d dirInfo) Sys() any           { return nil }
-
 // writeFileEntry 把一个普通文件流式写进包。
-func writeFileEntry(tw *tar.Writer, src, name string, info fs.FileInfo) error {
+func writeFileEntry(tw *tar.Writer, src, name string) error {
 	f, err := os.Open(src)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
 	hdr, err := tar.FileInfoHeader(info, "")
 	if err != nil {
 		return err
@@ -430,7 +474,7 @@ func writeFileEntry(tw *tar.Writer, src, name string, info fs.FileInfo) error {
 	if err := tw.WriteHeader(hdr); err != nil {
 		return err
 	}
-	if _, err := io.Copy(tw, f); err != nil {
+	if _, err := io.CopyN(tw, f, info.Size()); err != nil {
 		return fmt.Errorf("写入 %s 失败: %w", name, err)
 	}
 	return nil

@@ -26,6 +26,8 @@ func main() {
 		err = cmdIndex(args)
 	case "stats":
 		err = cmdStats(args)
+	case "sessions":
+		err = cmdSessions(args)
 	case "search":
 		err = cmdSearch(args)
 	case "show":
@@ -50,6 +52,8 @@ func main() {
 		err = cmdArtifact(args)
 	case "export":
 		err = cmdExport(args)
+	case "restore":
+		err = cmdRestore(args)
 	case "--version", "version":
 		fmt.Println("weave " + weave.Version)
 		return
@@ -94,14 +98,15 @@ func cmdIndex(args []string) error {
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
-	dbPath := weave.DbPath(dataFlag(*data))
+	dir := dataFlag(*data)
+	dbPath := weave.DbPath(dir)
 	db, err := weave.Open(dbPath)
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	ix := &weave.Indexer{
-		DB: db, Home: homeDir(), Log: os.Stderr, Force: *force,
+		DB: db, Home: homeDir(), Data: dir, Log: os.Stderr, Force: *force,
 		Harn: setOf(*harn), Mach: setOf(*mach),
 	}
 	st, err := ix.Index()

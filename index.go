@@ -67,6 +67,10 @@ var RawRoot = ".weave/raw"
 
 // Jobs 枚举本机 5 种 harness 与归档区的全部会话文件。
 func Jobs(home string) ([]Job, error) {
+	return jobsFrom(home, filepath.Join(home, RawRoot))
+}
+
+func jobsFrom(home, raw string) ([]Job, error) {
 	var jobs []Job
 	me := MachineID()
 	for _, s := range Sources {
@@ -74,34 +78,16 @@ func Jobs(home string) ([]Job, error) {
 			jobs = append(jobs, Job{Machine: me, Harness: s.Harness, Path: p, Adapter: s.Adapter})
 		}
 	}
-	raw := filepath.Join(home, RawRoot)
-	err := filepath.WalkDir(raw, func(p string, d fs.DirEntry, err error) error {
+	for _, p := range SourcePaths(raw) {
+		rel, err := filepath.Rel(raw, p)
 		if err != nil {
-			return nil // 归档区不存在不算错误
-		}
-		if d.IsDir() || !strings.HasSuffix(p, ".jsonl") {
-			return nil
-		}
-		rel, rerr := filepath.Rel(raw, p)
-		if rerr != nil {
-			return nil
+			return nil, err
 		}
 		parts := strings.Split(rel, string(os.PathSeparator))
 		if len(parts) < 3 {
-			return nil
+			continue
 		}
-		ad := adGeneric
-		for _, s := range Sources {
-			if s.Harness == parts[1] {
-				ad = s.Adapter
-				break
-			}
-		}
-		jobs = append(jobs, Job{Machine: parts[0], Harness: parts[1], Path: p, Adapter: ad})
-		return nil
-	})
-	if err != nil {
-		return nil, err
+		jobs = append(jobs, Job{Machine: parts[0], Harness: parts[1], Path: p, Adapter: AdapterFor(parts[1])})
 	}
 	return jobs, nil
 }
@@ -120,6 +106,7 @@ type IndexStat struct {
 type Indexer struct {
 	DB    *sql.DB
 	Home  string
+	Data  string // 从 Data/raw 扫描归档，空时沿用 Home 下的默认归档区
 	Log   io.Writer
 	Force bool
 	Harn  map[string]bool
@@ -129,7 +116,11 @@ type Indexer struct {
 // Index 扫描全部来源，按 src_mtime + src_size 判断是否变化。
 func (ix *Indexer) Index() (IndexStat, error) {
 	st := IndexStat{PerHarnes: map[string]int{}}
-	jobs, err := Jobs(ix.Home)
+	raw := filepath.Join(ix.Home, RawRoot)
+	if ix.Data != "" {
+		raw = filepath.Join(ix.Data, "raw")
+	}
+	jobs, err := jobsFrom(ix.Home, raw)
 	if err != nil {
 		return st, err
 	}

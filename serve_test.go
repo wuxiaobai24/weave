@@ -242,21 +242,21 @@ func TestPreflight(t *testing.T) {
 // TestParseSince 校验 7d / 24h / RFC3339 与非法输入。
 func TestParseSince(t *testing.T) {
 	now := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
-	got, err := parseSince("7d", now)
+	got, err := ParseSince("7d", now)
 	if err != nil || got != "2026-11-22T12:00:00.000000Z" {
 		t.Fatalf("7d = %q %v", got, err)
 	}
-	got, err = parseSince("24h", now)
+	got, err = ParseSince("24h", now)
 	if err != nil || got != "2026-11-28T12:00:00.000000Z" {
 		t.Fatalf("24h = %q %v", got, err)
 	}
-	got, err = parseSince("2026-01-01T08:00:00+08:00", now)
+	got, err = ParseSince("2026-01-01T08:00:00+08:00", now)
 	if err != nil || got != "2026-01-01T00:00:00.000000Z" {
 		t.Fatalf("rfc3339 = %q %v", got, err)
 	}
 	for _, bad := range []string{"7x", "d", "-3d", "0h", "yesterday"} {
-		if _, err := parseSince(bad, now); err == nil {
-			t.Fatalf("parseSince(%q) should fail", bad)
+		if _, err := ParseSince(bad, now); err == nil {
+			t.Fatalf("ParseSince(%q) should fail", bad)
 		}
 	}
 }

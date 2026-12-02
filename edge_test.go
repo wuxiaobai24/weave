@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -163,6 +164,73 @@ func TestIngestStateLossIsIdempotent(t *testing.T) {
 	}
 	if sessions != 1 || events != 3 {
 		t.Fatalf("重传后 = %d sessions / %d events, 期望 1/3", sessions, events)
+	}
+}
+
+func TestIngestReplacementValidatesBodyAndUsesNewContent(t *testing.T) {
+	srv, data := ingestServer(t)
+	size := int64(len(piBlockA))
+	if code, body := ingestDo(t, srv, ingestReq(t, "m1", "pi", srcPath, 0, size, piBlockA)); code != http.StatusOK {
+		t.Fatalf("initial ingest = %d %v", code, body)
+	}
+	if code, _ := ingestDo(t, srv, ingestReq(t, "m1", "pi", srcPath, 0, size+1, "short")); code != http.StatusBadRequest {
+		t.Fatalf("incomplete replacement = %d", code)
+	}
+	raw := RawPath(data, "m1", "pi", srcPath)
+	if got, err := os.ReadFile(raw); err != nil || string(got) != piBlockA {
+		t.Fatalf("incomplete replacement changed raw: %q, %v", got, err)
+	}
+	replacement := strings.Replace(piBlockA, "采集链路连通性检查", "等长替换链路再检查", 1)
+	if int64(len(replacement)) != size {
+		t.Fatal("replacement fixture must have the same length")
+	}
+	if code, body := ingestDo(t, srv, ingestReq(t, "m1", "pi", srcPath, 0, size, replacement)); code != http.StatusOK || body["indexed"] != true {
+		t.Fatalf("replacement = %d %v", code, body)
+	}
+	hits, err := Search(srv.DB, SearchOpts{Query: "等长替换链路再检查", Limit: 1})
+	if err != nil || len(hits) != 1 {
+		t.Fatalf("replacement search = %+v, %v", hits, err)
+	}
+}
+
+func TestEdgeChunksLargeFilesAndRetriesLostAcknowledgement(t *testing.T) {
+	srv, data := ingestServer(t)
+	var requests atomic.Int32
+	handler := srv.Handler()
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 2 {
+			// The hub completes the write, but the edge gets an error instead of the acknowledgement.
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, r)
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	defer hub.Close()
+	home := t.TempDir()
+	file := filepath.Join(home, ".pi", "agent", "sessions", "large.jsonl")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	padding := strings.Repeat(strings.Repeat(" ", 8191)+"\n", maxBlock/8192)
+	if err := os.WriteFile(file, []byte(piBlockA+padding+piBlockB), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := &Edge{Hub: hub.URL, Token: "s3cret", Machine: "m1", Home: home}
+	_, err := e.RunOnce(t.Context())
+	if state := e.state.Files[file]; err == nil || state == nil || state.Offset != maxBlock {
+		t.Fatalf("first pass did not save first chunk: state=%+v, err=%v", state, err)
+	}
+	if n, err := e.RunOnce(t.Context()); err != nil || n != 1 || requests.Load() != 3 {
+		t.Fatalf("retry = %d files, %d requests, %v", n, requests.Load(), err)
+	}
+	info, err := os.Stat(RawPath(data, "m1", "pi", file))
+	if err != nil || info.Size() != int64(len(piBlockA)+len(padding)+len(piBlockB)) {
+		t.Fatalf("large raw file = %v, %v", info, err)
+	}
+	if events, sessions, err := Count(srv.DB); err != nil || events != 3 || sessions != 1 {
+		t.Fatalf("counts = %d events, %d sessions, %v", events, sessions, err)
 	}
 }
 
