@@ -64,7 +64,7 @@ func TestSkillEmbedded(t *testing.T) {
 	if lines > 60 {
 		t.Fatalf("SKILL.md 正文 %d 行，超过 60 行上限", lines)
 	}
-	for _, want := range []string{"--sources", "weave show", "weave send", "weave review", "weave wiki", "weave search"} {
+	for _, want := range []string{"--sources", "weave show", "weave send", "weave review", "weave wiki", "weave search", "weave gate"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("SKILL.md 缺少 %q", want)
 		}
@@ -72,7 +72,8 @@ func TestSkillEmbedded(t *testing.T) {
 	// 命令列表必须与 --help 一致：SKILL.md 里出现的 weave <子命令> 都得在 cmdUsages 里。
 	for _, name := range []string{"index", "search", "show", "stats", "wiki read", "wiki write",
 		"wiki patch", "wiki links", "wiki ls", "review open", "review show", "review comment add",
-		"review submit", "review reply", "review done", "send", "msg ls", "msg read"} {
+		"review submit", "review reply", "review done", "send", "msg ls", "msg read",
+		"gate open", "gate wait"} {
 		if _, ok := lookupUsage(name); !ok {
 			t.Fatalf("SKILL.md 用到的 %q 不在 --help 里", name)
 		}

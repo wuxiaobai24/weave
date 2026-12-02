@@ -1,6 +1,6 @@
 ---
 name: weave
-description: 当需要翻查自己或其它机器上 agent 的历史会话、把结论沉淀成可回跳的 wiki 页面、或对某段改动发起评审时使用。
+description: 当需要翻查自己或其它机器上 agent 的历史会话、把结论沉淀成可回跳的 wiki 页面、对某段改动发起评审，或提交计划等人拍板（闸门）时使用。
 ---
 
 # weave
@@ -30,7 +30,6 @@ weave wiki comment resolve 12
 weave wiki comment add topics/retry-scheme --quote "重试上限 3 次" --body "nginx 1.24 够吗？"
 ```
 
-
 ## 评审
 
 ```
@@ -39,8 +38,11 @@ weave review show 7                            # comment add / submit / reply / 
 weave review submit 7 --verdict request_changes --summary "…"
 ```
 
-## 通知与产出
+## 闸门
 
+动大改动前先开闸门等人拍板：`weave gate open plan.md --title T --ttl 30m` 拿 id，再 `weave gate wait <id> --timeout 10m` 阻塞（0=通过 1=没批准 2=失败），`--json` 下拿决定、附言与逐段批注。正文改了就重新 open，旧决定按 hash 留档。
+
+## 通知与产出
 ```
 weave send "索引慢了 3 倍，因为 FTS 全表重写" --page topics/retry-scheme
 weave send "要不要回滚到上一个版本？" --action    # 需要人决断时才用 --action

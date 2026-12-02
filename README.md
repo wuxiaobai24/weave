@@ -21,6 +21,7 @@
 - **沉淀结论**：wiki 用 Markdown + git，支持 `[[双链]]`、段落批注、来源回跳、图表围栏
 - **交付文件**：agent 产出 HTML/图片/PDF 后 `weave artifact put`，人点链接就能看（沙箱隔离）
 - **代码评审**：对 git diff 开评审线，行内批注、四种 disposition
+- **闸门**：agent 提交计划或文档，`weave gate wait` 阻塞着等人点头；人在 Web 上通过 / 留批注 / 驳回，退出码就是答案
 - **消息收件箱**：agent 可发送通知或请求决策，人可以在 Web 中阅读和回复
 - **备份与恢复**：导出 SQLite 快照和 Wiki 历史，可选带上产物和 hub 原始日志。支持校验备份与恢复到新目录。
 - **agent 自己会用**：装一份 SKILL.md，claude/codex/pi 就会自己搜历史、写 wiki
@@ -110,6 +111,24 @@ weave serve --data ./restored-weave
 
 导出默认包含 SQLite 和 Wiki Git 仓库。`--with-artifacts` 加入产物文件，`--with-raw` 加入 hub 收到的会话原文。若需要数据库、Wiki 和文件在同一个写入时点，请在导出前暂停 hub 和其他写入进程。`--check` 校验压缩包和 SQLite 快照。恢复要求 `--data` 指向尚不存在的目录，并自动更新包内原始会话的路径。`token` 和 `users.tsv` 需要在目标环境重新配置。
 
+## 闸门：让人拍板
+
+agent 做完调研、准备动大改动时，先把计划交上去，然后阻塞着等：
+
+```bash
+weave gate open plan.md --title "重试改造" --ttl 30m   # 得到 id
+weave gate wait 7 --timeout 10m                        # 阻塞；0=通过 1=没批准 2=闸门自身失败
+```
+
+人在 Web 的 `/gates` 上看到这条，可以选**通过**、**留有批注**或**驳回**，顺手写一句附言；段落上也能留批注，agent 在 `wait` 的返回里逐条拿到：
+
+```bash
+weave gate decide 7 --approve --note "按这个来"        # 命令行上也等价
+weave gate comment 7 --anchor <a> --quote "…" --body "这里要补回滚步骤"
+```
+
+`open` 时记下正文的 sha256。agent 改了内容就**再开一条**，不覆盖旧那条——人批的是哪一版由 hash 认定，历史留档。同一数据目录同时只能有一个长驻服务。
+
 ## 让 agent 会用
 
 ```bash
@@ -140,18 +159,35 @@ weave wiki read <path> [--with-comments]
 weave wiki write <path> --file -|<f> [--sources 44:120-160] [--agent]
 weave wiki patch <path> --replace "旧" --with "新" --base-hash <h>
 weave wiki rename <old> <new>
+weave wiki links <path>
 weave wiki comment add <path> --quote "段落" --body "…"
+weave wiki confirm <path>                       # 人已核对；引用内容漂了会拒绝
 weave wiki publish <path> | --all
-weave wiki lint [--fix]
+weave wiki lint [--fix]                         # 无来源 / 漂移 / 断链 / 孤儿
 
 # 产物
 weave artifact put <file> [--title T] [--session <id>|last] [--hub url]
 weave artifact ls [--session <id>] [--hub url]
+weave artifact sign <id> [--ttl 7d]             # 到期作废的免登录链接
+weave artifact show <id> | rm <id>
 
 # 评审
 weave review open --repo /abs/path --range HEAD~1..HEAD
+weave review show <id>
 weave review comment add <id> --path p --line n --side new --disposition blocking --body "…"
 weave review submit <id> --verdict request_changes --summary "…"
+weave review reply <id> --comment cid --status resolved --note "已改"
+
+# 闸门
+weave gate open <file> --title T [--kind plan|doc] [--ttl 30m]
+weave gate ls [--status pending|approved|annotated|dismissed|expired]
+weave gate wait <id> [--timeout 10m]          # 0=通过 1=没批准 2=自身失败
+weave gate decide <id> --approve|--annotate|--dismiss [--note "…"]
+weave gate comment <id> --anchor <a> --quote "…" --body "…"
+
+# 消息
+weave send "<body>" [--action] [--page <path>]
+weave msg ls [--unread] | msg read <id>
 
 # 服务与同步
 weave serve --addr 0.0.0.0:18080
