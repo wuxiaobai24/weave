@@ -28,6 +28,12 @@ func cmdEdge(args []string) error {
 	fetchCmd := fs.String("fetch-cmd", "", "cmd 源：返回某会话消息 JSON 的命令，支持 {sid} {offset} {limit}")
 	harness := fs.String("harness", "", "cmd 源：写进 session 的 harness 字段")
 	interval := fs.Duration("interval", 0, "常驻时的轮询间隔，缺省 fs 源 2s、cmd 源 60s")
+	// flag 包不支持重复标志，--project 走自定义收集器。
+	var projectValues []string
+	fs.Func("project", "只上传 cwd 落在该目录下的会话，可重复；首次给过后存进状态文件", func(v string) error {
+		projectValues = append(projectValues, v)
+		return nil
+	})
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -57,6 +63,13 @@ func cmdEdge(args []string) error {
 		if e.Home == "" {
 			e.Home = homeDir()
 		}
+		// --project 只在首次给一次就够了：init 之后写进状态文件，之后从那里读回。
+		if len(projectValues) > 0 {
+			if err := e.Init(); err != nil {
+				return err
+			}
+			e.SetProjects(projectValues)
+		}
 		// 0 表示没给 --interval，由各源在 init 里按自己的缺省值补。
 		e.Interval = *interval
 		log.Info("edge 启动", "source", src, "hub", strings.TrimSpace(*hub), "machine", e.Machine, "home", e.Home)
@@ -68,6 +81,9 @@ func cmdEdge(args []string) error {
 	case "cmd":
 		if *resync {
 			return fmt.Errorf("--resync 适用于 --source fs")
+		}
+		if len(projectValues) > 0 {
+			return fmt.Errorf("--project 只对 --source fs 生效：cmd 源的会话由命令自己给出，edge 无法独立判定 cwd")
 		}
 		c := &weave.EdgeCmd{
 			Hub: *hub, Token: tok, Machine: *machine, Home: *home,

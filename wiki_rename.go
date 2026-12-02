@@ -211,8 +211,8 @@ func (w *Wiki) reindexPath(p, status string) error {
 	if err != nil {
 		return err
 	}
-	srcs, broken := w.classifySources(body)
-	return w.reindex(p, body, srcs, broken, WriteOpts{Status: status})
+	_, refs := w.classifySources(body)
+	return w.reindex(p, body, refs, WriteOpts{Status: status})
 }
 
 // rewriteLinks 把正文里指向 oldP 的双向链接换成 newP，返回新正文与改写的处数。

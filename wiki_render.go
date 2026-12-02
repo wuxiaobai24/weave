@@ -10,15 +10,17 @@ import (
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
 	gmrenderer "github.com/yuin/goldmark/renderer"
-	mdhtml "github.com/yuin/goldmark/renderer/html"
 	"github.com/yuin/goldmark/util"
 )
 
 // markdown 是 wiki 正文的渲染器：GFM + 自定义 [[双向链接]] 行内解析，
 // 块级节点由 anchorRenderer 补上 data-a 锚点（见 wiki_anchor_render.go）。
+//
+// 不开 mdhtml.WithUnsafe：正文是 agent 写进仓库的，raw HTML 等于把同源脚本
+// 执行权交给写页面的一方。行内 raw HTML 因此被默认渲染器丢掉，块级 raw HTML
+// 由 anchorRenderer.htmlBlock 接管，同样不原样输出。
 var markdown = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithRendererOptions(mdhtml.WithUnsafe()),
 	goldmark.WithRendererOptions(
 		gmrenderer.WithNodeRenderers(
 			util.Prioritized(&chartRenderer{}, 300),
@@ -184,6 +186,13 @@ type wikiDetailPage struct {
 	Links     []wikiLinkView
 	Sources   []wikiSourceView
 
+	// ConfirmedAt 非空表示这一页的结论已经由人确认过，Unconfirmed 是它的反影。
+	ConfirmedAt string
+	ConfirmedBy string
+	Unconfirmed bool
+	// DriftWarn 是一条已漂移引用的具体说明，非空时页面顶部要把它摆出来。
+	DriftWarn string
+
 	// PageURL 是页面自身的地址，批注的两个写入口由它拼出。
 	PageURL string
 	// CommentURL 是页面上的批注提交地址。
@@ -239,6 +248,10 @@ type wikiSourceView struct {
 	SID    int64
 	Seq    int
 	Broken bool
+	// Drifted 为真表示引用带指纹但对不上了：来源内容变了，这一页的结论可能已经不对。
+	Drifted bool
+	// Weak 为真表示这是一条没绑指纹的旧引用，只能确认位置上还有事件。
+	Weak bool
 	// HasTarget 为真表示 ref 解析出了会话与起始序号，模板把它渲染成可回跳的链接。
 	HasTarget bool
 	// Href 是回跳地址，形如 /s/44?seq=120#e120。

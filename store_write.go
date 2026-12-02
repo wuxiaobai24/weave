@@ -44,15 +44,16 @@ func (ix *Indexer) replaceSession(sid string, j Job, meta Meta, evs []Event, fi 
 		return err
 	}
 	// seq 从 0 起。FTS 走 events 的 rowid，靠 DELETE/INSERT 同步。
-	insEv, err := tx.Prepare(`INSERT INTO events(sid,seq,ts,role,kind,text,tool,line)
-		VALUES(?,?,?,?,?,?,?,?)`)
+	// fp 是内容指纹：每次重写都按内容重算，seq 平移不会影响它，wiki 的强引用靠它认原文。
+	insEv, err := tx.Prepare(`INSERT INTO events(sid,seq,ts,role,kind,text,tool,line,fp)
+		VALUES(?,?,?,?,?,?,?,?,?)`)
 	if err != nil {
 		return err
 	}
 	defer insEv.Close()
 	for i, e := range normalizeSeq(evs) {
 		if _, err := insEv.Exec(id, i, nullStr(e.TS), e.Role, e.Kind, e.Text,
-			nullStr(e.Tool), e.Line); err != nil {
+			nullStr(e.Tool), e.Line, eventFingerprint(e)); err != nil {
 			return err
 		}
 	}

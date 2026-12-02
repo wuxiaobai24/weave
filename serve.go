@@ -94,9 +94,17 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.handleEdge(w, r)
 		return
 	}
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		writeError(w, http.StatusBadRequest, "bad_request", "only GET is supported")
+	// 产物上传也是写请求：body 是文件字节，元信息在 X-Weave-Artifact-* 头里。
+	if r.URL.Path == "/v1/artifacts" && r.Method == http.MethodPost {
+		s.handleArtifactUpload(w, r)
 		return
+	}
+	// 除采集入口外，只额外放行产物的 DELETE，其余非读请求一概不收。
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if !(r.Method == http.MethodDelete && isArtifactAPIPath(r.URL.Path)) {
+			writeError(w, http.StatusBadRequest, "bad_request", "only GET is supported")
+			return
+		}
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), HandlerTimeout)
@@ -122,6 +130,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 			s.handleSession(ctx, w, r, id)
 			return
 		}
+		if id, sub, ok := artifactAPIPath(r.URL.Path); ok {
+			s.handleArtifactAPIRoute(ctx, w, r, id, sub)
+			return
+		}
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint: "+r.URL.Path)
 	}
 }
@@ -143,8 +155,8 @@ func isJSONContent(r *http.Request) bool {
 func writeCORS(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")
-	h.Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Weave-Machine, X-Weave-Harness, X-Weave-Path, X-Weave-Offset, X-Weave-Size, X-Weave-Total-Size")
+	h.Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
+	h.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Weave-Machine, X-Weave-Harness, X-Weave-Path, X-Weave-Offset, X-Weave-Size, X-Weave-Total-Size, X-Weave-Artifact-Name, X-Weave-Artifact-Title, X-Weave-Artifact-Session")
 	h.Set("Access-Control-Max-Age", "600")
 }
 

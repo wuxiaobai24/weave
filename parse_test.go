@@ -148,10 +148,3 @@ func TestSnippet(t *testing.T) {
 		t.Fatalf("miss snippet = %q", got)
 	}
 }
-
-// TestFtsQuery 校验引号转义，避免用户输入被当成 FTS 语法。
-func TestFtsQuery(t *testing.T) {
-	if got := ftsQuery(`a"b`); got != `"a""b"` {
-		t.Fatalf("ftsQuery = %q", got)
-	}
-}

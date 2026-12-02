@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,24 @@ func tokenEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
 }
 
+// tokenCookieSecure 判断本次请求是不是 https，决定 tokenCookie 带不带 Secure。
+//
+// 不能无条加 Secure：README 里的 `weave serve --addr 127.0.0.1:18080` 是裸 http，
+// 浏览器在 http 上直接丢弃带 Secure 的 cookie，登录会静默失败。所以只在
+// 连接本身是 TLS（r.TLS != nil），或反向代理在 X-Forwarded-Proto 里声明了 https
+// 时加；代理终止 TLS 是线上常见的部署形态，只有看 r.TLS 会漏掉这一类。
+func tokenCookieSecure(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if r.TLS != nil {
+		return true
+	}
+	// 代理可能把原请求的协议追加在逗号后面，取第一段。
+	proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
+}
+
 // safeNext 只接受站内相对路径，避免 /login?next= 变成开放重定向。
 func safeNext(v string) string {
 	if v == "" || !strings.HasPrefix(v, "/") || strings.HasPrefix(v, "//") || strings.HasPrefix(v, "/\\") {
@@ -43,11 +62,15 @@ func safeNext(v string) string {
 
 // serveWeb 处理全部非 /v1 路径：页面渲染与登录。
 func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
+	// 每个页面都取一个请求级 nonce，登录页也走这一步：
+	// 模板里的内联脚本带上它，wiki 页面的 CSP 据此只放行页面自己的脚本。
+	r = withCSPNonce(r, newCSPNonce())
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 	case http.MethodPost:
 		if r.URL.Path != "/login" && r.URL.Path != settingsThemePath &&
-			!isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) && !isWikiAction(r.URL.Path) {
+			!isReviewAction(r.URL.Path) && !isInboxAction(r.URL.Path) && !isWikiAction(r.URL.Path) &&
+			!isGateAction(r.URL.Path) {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -64,7 +87,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	if v := r.URL.Query().Get("token"); v != "" && !s.noAuth() {
 		if _, ok := s.authorOfToken(v); ok {
 			http.SetCookie(w, &http.Cookie{
-				Name: tokenCookie, Value: v, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode,
+				Name: tokenCookie, Value: v, Path: "/", HttpOnly: true, Secure: tokenCookieSecure(r),
+				SameSite: http.SameSiteLaxMode,
 			})
 			q := r.URL.Query()
 			q.Del("token")
@@ -79,6 +103,19 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 
 	if r.URL.Path == "/login" {
 		s.handleWebLogin(w, r)
+		return
+	}
+	// /a/{id} 是签名链接唯一放行的读路径：带 t 且校验通过时不要求登录，
+	// 其余 Web 路径照旧要登录。写入口不看 t，见 signed_url.go 的说明。
+	if id, ok := artifactPath(r.URL.Path); ok && signedToken(r) != "" {
+		allowed, why := s.artifactAccessible(r, id)
+		ctx, cancel := context.WithTimeout(r.Context(), HandlerTimeout)
+		defer cancel()
+		if !allowed {
+			s.renderError(ctx, w, http.StatusForbidden, why)
+			return
+		}
+		s.handleArtifact(ctx, w, r, id)
 		return
 	}
 	author, ok := s.webAuthenticate(r)
@@ -112,6 +149,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		s.handleWebReviews(ctx, w, r)
 	case r.URL.Path == artifactsURLPrefix:
 		s.handleWebArtifacts(ctx, w, r)
+	case r.URL.Path == gatesURLPrefix:
+		s.handleWebGates(ctx, w, r)
 	case r.URL.Path == inboxURLPrefix || strings.HasPrefix(r.URL.Path, inboxURLPrefix+"/"):
 		s.handleWebInboxAny(ctx, w, r)
 	default:
@@ -129,6 +168,10 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, _, ok := reviewPath(r.URL.Path); ok {
 			s.handleWebReview(ctx, w, r)
+			return
+		}
+		if _, _, ok := gatePath(r.URL.Path); ok {
+			s.handleWebGate(ctx, w, r)
 			return
 		}
 		if p, ok := wikiHistoryPath(r.URL.Path); ok {
@@ -152,6 +195,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 					s.handleWikiRename(ctx, w, r, p)
 				case strings.HasSuffix(r.URL.Path, wikiPublishSuffix):
 					s.handleWikiPublish(ctx, w, r, p)
+				case strings.HasSuffix(r.URL.Path, wikiConfirmSuffix):
+					s.handleWikiConfirm(ctx, w, r, p)
 				case strings.HasSuffix(r.URL.Path, wikiDeleteSuffix):
 					s.handleWikiDelete(ctx, w, r, p)
 				default:
@@ -159,6 +204,8 @@ func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 				}
 				return
 			}
+			nonce := cspNonceOf(r)
+			w.Header().Set("Content-Security-Policy", wikiCSP(nonce))
 			s.handleWikiPage(ctx, w, r, p)
 			return
 		}
@@ -212,8 +259,12 @@ type pageCommon struct {
 	CSS template.CSS
 	// CSRF 是本次渲染该注入表单的隐藏字段值。
 	CSRF string
+	// Nonce 是本次请求的 CSP nonce，页面自带的内联 <script> 都带上它。
+	Nonce string
 	// WikiDrafts 是待确认页面数，wiki 导航项的角标用它；为 0 时不出现。
 	WikiDrafts int
+	// GatePending 是待决定的闸门数，闸门导航项的角标用它，取法与 WikiDrafts 一致。
+	GatePending int
 }
 
 // themeFields 按请求填好主题相关的两个字段。
@@ -241,6 +292,7 @@ var navPrefix = []struct {
 	{"会话", "/sessions", []string{"/sessions", "/s/"}},
 	{"产物", "/artifacts", []string{"/artifacts", "/a/"}},
 	{"review", "/reviews", []string{"/reviews", "/review/"}},
+	{"闸门", "/gates", []string{"/gates", "/gate/"}},
 	{"wiki", "/wiki", []string{"/wiki"}},
 	{"inbox", "/inbox", []string{"/inbox"}},
 }
@@ -268,9 +320,11 @@ func navFor(r *http.Request) []navItem {
 // common 收集 shell 需要的公共数据。
 func (s *Server) common(ctx context.Context, r *http.Request, title string) pageCommon {
 	c := pageCommon{Title: title, Totals: "weave " + Version, Nav: navFor(r),
-		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts()}
-	// 两个数字角标都是实时查库：wiki 看待确认页，inbox 看未读消息。
-	badges := map[string]int{wikiURLPrefix: c.WikiDrafts, inboxURLPrefix: s.messages().CountUnread()}
+		Side: s.machines(ctx), Version: Version, CSRF: CSRFFor(r), WikiDrafts: s.wiki().CountDrafts(),
+		Nonce: cspNonceOf(r), GatePending: s.countPendingGates()}
+	// 三个数字角标都是实时查库：wiki 看待确认页，inbox 看未读消息，闸门看还等着的。
+	badges := map[string]int{wikiURLPrefix: c.WikiDrafts, inboxURLPrefix: s.messages().CountUnread(),
+		gatesURLPrefix: c.GatePending}
 	for i := range c.Nav {
 		c.Nav[i].Badge = badgeText(badges[c.Nav[i].Href])
 	}
@@ -664,6 +718,12 @@ func (s *Server) handleWebSession(ctx context.Context, w http.ResponseWriter, r 
 	if srcPath != "" {
 		p.SrcHref = "/s/" + strconv.FormatInt(id, 10) + "/raw"
 	}
+	// 续接结论只读 sessions 表，出错说明库里读不到这一行，按 500 报。
+	p.Resume, err = ResumeByID(ctx, s.DB, id)
+	if err != nil {
+		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	arts, err := s.artifacts().List(ctx, id, 50)
 	if err != nil {
 		s.renderError(ctx, w, http.StatusInternalServerError, err.Error())
@@ -810,16 +870,16 @@ func (s *Server) searchWikiAndArtifacts(ctx context.Context, q string) ([]WikiHi
 
 // highlight 按 rune 扫描原文，命中段与普通段各自 HTML 转义后再拼 <mark>。
 // 逐段转义保证实体不会被高亮切开，任何原文都无法注入标签。
+// 查询按空白拆词逐词高亮：多词命中不一定相邻，按整串比对会一处都不标。
 func highlight(s, q string) template.HTML {
-	needle := strings.TrimSpace(q)
-	if needle == "" {
+	needles := highlightNeedles(q)
+	if len(needles) == 0 {
 		return template.HTML(html.EscapeString(s))
 	}
 	runes := []rune(s)
-	n := len([]rune(needle))
 	var b strings.Builder
 	for i := 0; i < len(runes); {
-		if i+n <= len(runes) && strings.EqualFold(string(runes[i:i+n]), needle) {
+		if n := needleAt(runes[i:], needles); n > 0 {
 			b.WriteString("<mark>")
 			b.WriteString(html.EscapeString(string(runes[i : i+n])))
 			b.WriteString("</mark>")
@@ -830,6 +890,26 @@ func highlight(s, q string) template.HTML {
 		i++
 	}
 	return template.HTML(b.String())
+}
+
+// highlightNeedles 把查询拆成待高亮的词，长词在前，让重叠处标到更长的那段。
+func highlightNeedles(q string) [][]rune {
+	var out [][]rune
+	for _, f := range strings.Fields(q) {
+		out = append(out, []rune(f))
+	}
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
+}
+
+// needleAt 返回 s 开头命中的最长词长度（不分大小写），没命中返回 0。
+func needleAt(s []rune, needles [][]rune) int {
+	for _, n := range needles {
+		if len(n) <= len(s) && strings.EqualFold(string(s[:len(n)]), string(n)) {
+			return len(n)
+		}
+	}
+	return 0
 }
 
 // loginPage 是登录页面。
@@ -858,7 +938,7 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 		next = safeNext(strings.TrimSpace(r.PostFormValue("next")))
 		if s.noAuth() {
 			http.SetCookie(w, &http.Cookie{
-				Name: tokenCookie, Value: "", Path: "/", HttpOnly: true,
+				Name: tokenCookie, Value: "", Path: "/", HttpOnly: true, Secure: tokenCookieSecure(r),
 				SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
 			})
 			http.Redirect(w, r, next, http.StatusSeeOther)
@@ -868,7 +948,7 @@ func (s *Server) handleWebLogin(w http.ResponseWriter, r *http.Request) {
 		if tok := strings.TrimSpace(r.PostFormValue("token")); tok != "" {
 			if _, ok := s.authorOfToken(tok); ok {
 				http.SetCookie(w, &http.Cookie{
-					Name: tokenCookie, Value: tok, Path: "/", HttpOnly: true,
+					Name: tokenCookie, Value: tok, Path: "/", HttpOnly: true, Secure: tokenCookieSecure(r),
 					SameSite: http.SameSiteLaxMode, MaxAge: 30 * 24 * 3600,
 				})
 				http.Redirect(w, r, next, http.StatusSeeOther)

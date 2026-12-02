@@ -45,6 +45,14 @@ weave serve --addr 127.0.0.1:18080
 
 首次启动会自动生成 token 并打印出来（同时写到 `~/.weave/token`）。浏览器打开 `http://127.0.0.1:18080`，用这个 token 登录。
 
+单机、只看自己的库时用 `weave local`：随机端口、不鉴权、只监听 loopback、自动开浏览器，Ctrl-C 退出。
+
+```bash
+weave local     # 打印 http://127.0.0.1:<port> 并打开浏览器
+```
+
+它不能对外提供服务，要共享给他人用 `weave serve`。同一数据目录同时只能有一个长驻服务在跑。
+
 ### 3. 灌数据
 
 ```bash
@@ -137,8 +145,8 @@ weave wiki publish <path> | --all
 weave wiki lint [--fix]
 
 # 产物
-weave artifact put <file> [--title T] [--session <id>|last]
-weave artifact ls [--session <id>]
+weave artifact put <file> [--title T] [--session <id>|last] [--hub url]
+weave artifact ls [--session <id>] [--hub url]
 
 # 评审
 weave review open --repo /abs/path --range HEAD~1..HEAD
@@ -158,6 +166,7 @@ weave restore backup.tar.gz --check | --data <new-dir>
 | 项 | 位置 | 说明 |
 |---|---|---|
 | 数据目录 | `--data` > `$WEAVE_DATA` > `~/.weave` | 库、wiki git、artifact 都在这 |
+| hub 地址（artifact） | `--hub` > `$WEAVE_URL` > `$WEAVE_BASE_URL` | 给了就上传到 hub，没给就进本机库 |
 | 单 token | `$WEAVE_TOKEN` 或 `--token` | 不设会自动生成并写 `~/.weave/token` |
 | 多身份 | `~/.weave/users.tsv` | `token<TAB>author`，有数据行时表外 token 一律 401 |
 | webhook | `$WEAVE_WEBHOOK` | `weave send` 后异步 POST 消息 JSON |

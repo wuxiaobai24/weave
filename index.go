@@ -180,7 +180,7 @@ func (ix *Indexer) IndexFile(j Job) (int, error) {
 	return ix.indexOne(j, fi)
 }
 
-// indexOne 解析单个文件并用一个事务替换该会话的全部事件与 FTS 行。
+// indexOne 解析单个文件：能接在已有行后面就只插新增部分，否则整份重建。
 func (ix *Indexer) indexOne(j Job, fi os.FileInfo) (int, error) {
 	f, err := os.Open(j.Path)
 	if err != nil {
@@ -203,7 +203,19 @@ func (ix *Indexer) indexOne(j Job, fi os.FileInfo) (int, error) {
 		meta.Title = deriveTitle(evs, stem)
 	}
 	sid := j.Machine + ":" + j.Harness + ":" + meta.NativeID
+	// 先试尾部追加：命中就只能插新增的几条，没命中再退回整份重建。
+	_, appended, err := ix.AppendSession(sid, j, meta, evs, fi)
+	if err != nil {
+		return 0, err
+	}
+	if appended {
+		return len(evs), nil
+	}
 	if err := ix.replaceSession(sid, j, meta, evs, fi); err != nil {
+		return 0, err
+	}
+	// 指纹要在事件行写完后再存，否则下一次追加没有可比对的基线。
+	if err := ix.setEventsFP(sid, evs); err != nil {
 		return 0, err
 	}
 	return len(evs), nil
