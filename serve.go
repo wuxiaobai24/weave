@@ -99,9 +99,14 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.handleArtifactUpload(w, r)
 		return
 	}
-	// 除采集入口外，只额外放行产物的 DELETE，其余非读请求一概不收。
+	// 除采集入口外，非读请求只在明确的写端点上放行：产物的 DELETE、
+	// wiki / review / gate / message 的写入口。其余一概不收。
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		if !(r.Method == http.MethodDelete && isArtifactAPIPath(r.URL.Path)) {
+		allowed := (r.Method == http.MethodDelete && isArtifactAPIPath(r.URL.Path)) ||
+			isWikiAPIWrite(r.Method, r.URL.Path) || isWikiCommentAPI(r.URL.Path) ||
+			isReviewAPIWrite(r.URL.Path) || isGateAPIWrite(r.URL.Path) ||
+			isMessageAPIWrite(r.URL.Path)
+		if !allowed {
 			writeError(w, http.StatusBadRequest, "bad_request", "only GET is supported")
 			return
 		}
@@ -126,6 +131,21 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case "/v1/messages":
 		s.handleMessagesAPI(w, r)
 	default:
+		// 写端点各自成族，先按前缀分派再落到具体动作。
+		switch {
+		case r.URL.Path == "/v1/messages/read" || r.URL.Path == "/v1/messages/reply":
+			s.handleMessageAPIWrite(w, r)
+			return
+		case r.URL.Path == "/v1/wiki" || strings.HasPrefix(r.URL.Path, "/v1/wiki/"):
+			s.handleWikiAPI(ctx, w, r)
+			return
+		case r.URL.Path == "/v1/reviews" || strings.HasPrefix(r.URL.Path, "/v1/reviews/"):
+			s.handleReviewAPI(ctx, w, r)
+			return
+		case r.URL.Path == "/v1/gates" || strings.HasPrefix(r.URL.Path, "/v1/gates/"):
+			s.handleGateAPI(ctx, w, r)
+			return
+		}
 		if id, ok := sessionID(r.URL.Path); ok {
 			s.handleSession(ctx, w, r, id)
 			return
@@ -152,6 +172,12 @@ func isJSONContent(r *http.Request) bool {
 	return strings.EqualFold(strings.TrimSpace(ct), "application/json")
 }
 
+// writeCORS 放行跨源调用。
+//
+// /v1 的鉴权只认 Bearer 头，不读 cookie，所以这里可以用 `*`。
+// 独立前端若改用 cookie，必须把这里的 `*` 换成回显请求方的具体 Origin 并加
+// Access-Control-Allow-Credentials: true —— 浏览器不接受 `*` 配凭据。
+// 现在不这么做：回显 Origin 等于允许任意站点带凭据打进来，而 /v1 并不需要 cookie。
 func writeCORS(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Access-Control-Allow-Origin", "*")

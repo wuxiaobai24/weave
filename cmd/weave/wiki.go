@@ -69,13 +69,17 @@ func wikiRead(args []string) error {
 	section := fs.String("section", "", "只输出某个标题下的小节")
 	asJSON := fs.Bool("json", false, "输出 JSON")
 	withComments := fs.Bool("with-comments", false, "正文后附「批注」段，改页面前必读")
+	hub := fs.String("hub", "", "从远程 hub 读：url 或 $WEAVE_URL；给了就不开本机库")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	dbPath := fs.String("db", "", "库文件路径，缺省 <data>/weave.db")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("用法: weave wiki read <path> [--section <h2>] [--json] [--with-comments]")
+		return fmt.Errorf("用法: weave wiki read <path> [--section <h2>] [--json] [--with-comments] [--hub <url>]")
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		return wikiReadRemote(c, fs.Arg(0), *section, *withComments, *asJSON)
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -183,17 +187,23 @@ func wikiWrite(args []string) error {
 	agent := fs.Bool("agent", false, "以 weave:agent 身份提交，并受 human 区保护")
 	force := fs.Bool("force", false, "允许整页覆盖，包括 human 区")
 	msg := fs.String("message", "", "git commit message")
+	hub := fs.String("hub", "", "写到远程 hub；给了就不开本机库")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	dbPath := fs.String("db", "", "库文件路径，缺省 <data>/weave.db")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("用法: weave wiki write <path> --file -|<f> [--base-hash h] [--sources ...] [--force-publish]")
+		return fmt.Errorf("用法: weave wiki write <path> --file -|<f> [--base-hash h] [--sources ...] [--force-publish] [--hub <url>]")
 	}
 	body, err := readBody(*file)
 	if err != nil {
 		return err
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		// 远端拿不到本地库，指纹绑定交给 hub 侧完成；这里只传字面 refs。
+		return wikiWriteRemote(c, fs.Arg(0), body, *baseHash, splitList(*sources),
+			*force, *forcePublish, *agent, false)
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -229,13 +239,17 @@ func wikiPatch(args []string) error {
 	with := fs.String("with", "", "替换成的文本，可为空")
 	baseHash := fs.String("base-hash", "", "乐观锁基准 hash")
 	agent := fs.Bool("agent", false, "以 weave:agent 身份提交")
+	hub := fs.String("hub", "", "写到远程 hub；给了就不开本机库")
 	data := fs.String("data", "", "数据目录，缺省 $WEAVE_DATA 或 $HOME/.weave")
 	dbPath := fs.String("db", "", "库文件路径，缺省 <data>/weave.db")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf(`用法: weave wiki patch <path> --replace "旧" --with "新" [--base-hash h]`)
+		return fmt.Errorf(`用法: weave wiki patch <path> --replace "旧" --with "新" [--base-hash h] [--hub <url>]`)
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		return wikiPatchRemote(c, fs.Arg(0), *replace, *with, *baseHash, *agent, false)
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -261,13 +275,17 @@ func wikiRename(args []string) error {
 	fs := newFlags("wiki rename")
 	noRedirect := fs.Bool("no-redirect", false, "旧路径不留跳转页")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	hub := fs.String("hub", "", "写到远程 hub；给了就不开本机库")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 2 {
-		return fmt.Errorf("用法: weave wiki rename <old-path> <new-path> [--no-redirect] [--json]")
+		return fmt.Errorf("用法: weave wiki rename <old-path> <new-path> [--no-redirect] [--json] [--hub <url>]")
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		return wikiRenameRemote(c, fs.Arg(0), fs.Arg(1), *noRedirect, *asJSON)
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -347,10 +365,14 @@ func wikiLs(args []string) error {
 	fs := newFlags("wiki ls")
 	prefix := fs.String("prefix", "", "只看某个目录前缀")
 	asJSON := fs.Bool("json", false, "输出 JSON")
+	hub := fs.String("hub", "", "从远程 hub 读；给了就不开本机库")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		return wikiLsRemote(c, *prefix, *asJSON)
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -390,16 +412,23 @@ func wikiPublish(args []string) error {
 	fs := newFlags("wiki publish")
 	all := fs.Bool("all", false, "发布全部 draft")
 	prefix := fs.String("prefix", "", "--all 时只看某个目录前缀")
+	hub := fs.String("hub", "", "写到远程 hub；给了就不开本机库")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if !*all && fs.NArg() < 1 {
-		return fmt.Errorf("用法: weave wiki publish <path> | --all [--prefix topics/]")
+		return fmt.Errorf("用法: weave wiki publish <path> | --all [--prefix topics/] [--hub <url>]")
 	}
 	if *all && fs.NArg() > 0 {
 		return fmt.Errorf("--all 与页面路径二选一")
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		if *all {
+			return fmt.Errorf("--all 目前只在本地库支持；远程请逐页 publish")
+		}
+		return wikiPublishRemote(c, fs.Arg(0), false)
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -453,13 +482,17 @@ func sourceLoc(ref string) string {
 func wikiConfirm(args []string) error {
 	fs := newFlags("wiki confirm")
 	by := fs.String("by", "", "确认人，缺省 weave:human")
+	hub := fs.String("hub", "", "写到远程 hub；给了就不开本机库")
 	data := fs.String("data", "", "数据目录")
 	dbPath := fs.String("db", "", "库文件路径")
 	if err := fs.Parse(permute(fs, args)); err != nil {
 		return err
 	}
 	if fs.NArg() < 1 {
-		return fmt.Errorf("用法: weave wiki confirm <path> [--by <author>]")
+		return fmt.Errorf("用法: weave wiki confirm <path> [--by <author>] [--hub <url>]")
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		return wikiConfirmRemote(c, fs.Arg(0), *by, false)
 	}
 	w, closer, err := openWiki(dataFlag(*data), *dbPath)
 	if err != nil {
@@ -550,12 +583,18 @@ func printLint(rep weave.LintReport) {
 }
 
 // reportWrite 打印写入结果、状态、告警与提示。
+// reportWrite 打印一次写入的结果。hash 只显示前 12 位：完整的 64 位在终端里没法读，
+// 需要完整值时用 --json。远端响应异常时 hash 可能不满 12 位，这里按实际长度截。
 func reportWrite(res weave.WriteResult) {
 	action := "updated"
 	if res.Created {
 		action = "created"
 	}
-	fmt.Printf("%s %s  hash=%s  links=%d  status=%s\n", action, res.Path, res.Hash[:12], res.Links, res.Status)
+	short := res.Hash
+	if len(short) > 12 {
+		short = short[:12]
+	}
+	fmt.Printf("%s %s  hash=%s  links=%d  status=%s\n", action, res.Path, short, res.Links, res.Status)
 	if len(res.Sources) > 0 {
 		fmt.Printf("sources: %s\n", strings.Join(res.Sources, ","))
 	}

@@ -129,6 +129,30 @@ weave gate comment 7 --anchor <a> --quote "…" --body "这里要补回滚步骤
 
 `open` 时记下正文的 sha256。agent 改了内容就**再开一条**，不覆盖旧那条——人批的是哪一版由 hash 认定，历史留档。同一数据目录同时只能有一个长驻服务。
 
+## HTTP API
+
+`/v1` 是一套独立的 JSON API，页面与它共用同一份数据层，但互不依赖。别处的脚本、手机 App、独立前端都可以直接用它，不需要抓页面。
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" http://127.0.0.1:18080/v1/wiki
+curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:18080/v1/wiki/pages/topics/retry.md"
+```
+
+| 资源 | 端点 |
+|---|---|
+| 会话 | `GET /v1/sessions`、`/v1/sessions/{id}`、`/v1/timeline`、`/v1/machines`、`/v1/search` |
+| wiki | `GET /v1/wiki`、`/v1/wiki/lint`、`/v1/wiki/pages/{path}`；写用 `POST .../write`、`.../patch`、`.../rename`、`.../publish`、`.../confirm`，删用 `DELETE /v1/wiki/pages/{path}` |
+| 批注 | `POST /v1/wiki/comments`、`POST /v1/wiki/comments/resolve` |
+| 评审 | `GET /v1/reviews`、`/v1/reviews/{id}`；写用 `POST .../comment`、`.../submit`、`.../reply`、`.../done` |
+| 闸门 | `GET /v1/gates`、`/v1/gates/{id}`；写用 `POST /v1/gates`、`.../decide`、`.../comment` |
+| 消息 | `GET /v1/messages`；写用 `POST /v1/messages/read`、`/v1/messages/reply` |
+| 产物 | `GET /v1/artifacts`、`/v1/artifacts/{id}`、`/v1/artifacts/{id}/content`；`POST` 上传、`DELETE` 删除 |
+
+两点约定：
+
+- **读一页同时给出 `body` 与 `html`。** `html` 是服务端渲染好的正文，含双链改写、图表围栏与批注锚点 `data-a`。独立前端直接展示它即可，不必在 JS 里复刻 goldmark。
+- **写入用 Bearer 头。** 请求体的署名一律被忽略，身份只来自 token 映射。这与页面表单的 cookie + CSRF 是两条独立路径。
+
 ## 让 agent 会用
 
 ```bash
@@ -164,6 +188,7 @@ weave wiki comment add <path> --quote "段落" --body "…"
 weave wiki confirm <path>                       # 人已核对；引用内容漂了会拒绝
 weave wiki publish <path> | --all
 weave wiki lint [--fix]                         # 无来源 / 漂移 / 断链 / 孤儿
+# 上面每条都接受 --hub <url>，直接读写远程 hub 而不是本机库
 
 # 产物
 weave artifact put <file> [--title T] [--session <id>|last] [--hub url]

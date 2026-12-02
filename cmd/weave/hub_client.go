@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -201,4 +202,63 @@ func decodeArtifacts(r io.Reader) ([]weave.Artifact, error) {
 		return nil, fmt.Errorf("hub 的响应不是产物数组: %w", err)
 	}
 	return out, nil
+}
+
+// getJSON 取一个 /v1 读端点并解进 v。
+func (c *hubClient) getJSON(path string, v any) error {
+	resp, err := c.do(mustRequest(http.MethodGet, c.url(path)))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		return fmt.Errorf("hub 的响应不是 JSON: %w", err)
+	}
+	return nil
+}
+
+// postJSON 把 body 编成 JSON 送给一个 /v1 写端点，并把响应解进 v。
+// v 为 nil 时丢弃响应体。
+func (c *hubClient) postJSON(path string, body, v any) error {
+	var rd io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(http.MethodPost, c.url(path), rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if v == nil {
+		return nil
+	}
+	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		return fmt.Errorf("hub 的响应不是 JSON: %w", err)
+	}
+	return nil
+}
+
+// deleteJSON 删一个资源。
+func (c *hubClient) deleteJSON(path string, v any) error {
+	resp, err := c.do(mustRequest(http.MethodDelete, c.url(path)))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if v == nil {
+		return nil
+	}
+	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		return fmt.Errorf("hub 的响应不是 JSON: %w", err)
+	}
+	return nil
 }
