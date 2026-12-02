@@ -153,6 +153,18 @@ curl -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:18080/v1/wiki/pages/top
 - **读一页同时给出 `body` 与 `html`。** `html` 是服务端渲染好的正文，含双链改写、图表围栏与批注锚点 `data-a`。独立前端直接展示它即可，不必在 JS 里复刻 goldmark。
 - **写入用 Bearer 头。** 请求体的署名一律被忽略，身份只来自 token 映射。这与页面表单的 cookie + CSRF 是两条独立路径。
 
+### 怎么保证新功能不漏掉 API
+
+靠人记纪律总会漏，所以把「一项能力在 API / CLI / Web 三处的落点」写成一张表：`capability.go` 的 `capabilities`。加功能时先在那里写一行，三个测试会盯着它：
+
+| 测试 | 挡住什么 |
+|---|---|
+| `TestCapabilitiesHaveAPI` | 表里登记了、但路由没实现；或写端点没进 `serve` 的放行名单（非 GET 会先被「只接受 GET」挡掉） |
+| `TestCapabilityCLIBackings` | 表里写了 CLI 命令、但 `help.go` 里没有 |
+| `TestStoreMethodsHaveCapability` | store 层新增了公开方法，却没开 API 也没写明理由 |
+
+最后一条是兜底：它用反射列出 store 的所有导出方法，逐个要求在能力表里有登记，或在测试的 `allow` 里写明为什么只走内部路径。**加方法时不需要记得改测试——不记得就会失败**。反向的 `TestEverySubcommandHasCapability` 同理，保证 CLI 里的每条命令都能在表里找到归属。
+
 ## 让 agent 会用
 
 ```bash

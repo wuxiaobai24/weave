@@ -51,6 +51,47 @@ type messagesEnvelope struct {
 	Messages []Message `json:"messages"`
 }
 
+// messageSendBody 是发消息的请求体。
+// sender 不从请求体取：发送方由 token 决定，见 AuthorOf。
+type messageSendBody struct {
+	Body       string `json:"body"`
+	Kind       string `json:"kind"`
+	RefPage    string `json:"ref_page"`
+	RefSession int64  `json:"ref_session"`
+}
+
+// handleMessageAPISend 收一条 agent → 人的消息：POST /v1/messages。
+// 与 CLI 的 `weave send` 同义；Webhook 是 CLI 侧的本地配置，不在 hub 上触发。
+func (s *Server) handleMessageAPISend(w http.ResponseWriter, r *http.Request) {
+	var b messageSendBody
+	if !decodeJSON(w, r, &b) {
+		return
+	}
+	if strings.TrimSpace(b.Body) == "" {
+		writeError(w, http.StatusBadRequest, "bad_request", "body 不能为空")
+		return
+	}
+	kind := b.Kind
+	if kind == "" {
+		kind = KindNote
+	}
+	if !ValidKind(kind) {
+		writeError(w, http.StatusBadRequest, "bad_request", "kind 只能是 note 或 action")
+		return
+	}
+	st := s.messages()
+	if a := AuthorOf(r); a != "" {
+		st.Author = a
+	}
+	m, err := st.Send(Message{Body: b.Body, Kind: kind, RefPage: b.RefPage, RefSession: b.RefSession})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusCreated)
+	writeJSON(w, m)
+}
+
 // isMessageAPIWrite 报告这个路径是否会对消息产生写入。
 func isMessageAPIWrite(p string) bool {
 	return p == "/v1/messages/read" || p == "/v1/messages/reply"

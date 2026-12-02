@@ -95,7 +95,7 @@ func cmdMsg(args []string) error {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave msg <ls|read> ...")
+		return fmt.Errorf("用法: weave msg <ls|read|reply> ...")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -103,6 +103,8 @@ func cmdMsg(args []string) error {
 		return msgLs(rest)
 	case "read":
 		return msgRead(rest)
+	case "reply":
+		return msgReply(rest)
 	}
 	return fmt.Errorf("未知的 msg 子命令 %q", sub)
 }
@@ -174,5 +176,40 @@ func msgRead(args []string) error {
 		return err
 	}
 	fmt.Printf("read %d  库文件: %s\n", id, used)
+	return nil
+}
+
+// msgReply 回复一条消息，同时把它标为已读。
+func msgReply(args []string) error {
+	fs := newFlags("msg reply")
+	body := fs.String("body", "", "回复正文")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	data := fs.String("data", "", "数据目录")
+	dbPath := fs.String("db", "", "库文件路径")
+	if err := fs.Parse(permute(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf(`用法: weave msg reply <id> --body "…"`)
+	}
+	id, err := strconv.ParseInt(fs.Arg(0), 10, 64)
+	if err != nil || id <= 0 {
+		return fmt.Errorf("id 必须是正整数: %q", fs.Arg(0))
+	}
+	st, _, closer, err := openMessages(dataFlag(*data), *dbPath)
+	if err != nil {
+		return err
+	}
+	defer closer()
+	if err := st.Reply(id, *body); err != nil {
+		return err
+	}
+	if *asJSON {
+		return encodeJSON(struct {
+			OK bool  `json:"ok"`
+			ID int64 `json:"id"`
+		}{true, id})
+	}
+	fmt.Printf("replied %d\n", id)
 	return nil
 }

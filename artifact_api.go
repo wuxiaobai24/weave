@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // 产物上传用的请求头。风格与 /v1/ingest 的 X-Weave-* 一致：body 就是文件字节，
@@ -148,7 +149,7 @@ func artifactUploadTitle(raw string) string {
 	return t
 }
 
-// artifactAPIPath 从 /v1/artifacts/{id}[/content] 里取出 id 与子路径。
+// artifactAPIPath 从 /v1/artifacts/{id}[/content|/sign] 里取出 id 与子路径。
 // 列表端点 /v1/artifacts 与 /v1/artifacts/ 都不匹配，交给原来的列表分支。
 func artifactAPIPath(p string) (int64, string, bool) {
 	rest, ok := strings.CutPrefix(p, "/v1/artifacts/")
@@ -159,7 +160,7 @@ func artifactAPIPath(p string) (int64, string, bool) {
 	if nested && strings.Contains(sub, "/") {
 		return 0, "", false
 	}
-	if sub != "" && sub != "content" {
+	if sub != "" && sub != "content" && sub != "sign" {
 		return 0, "", false
 	}
 	id, err := strconv.ParseInt(head, 10, 64)
@@ -169,10 +170,64 @@ func artifactAPIPath(p string) (int64, string, bool) {
 	return id, sub, true
 }
 
-// isArtifactAPIPath 报告路径是否指向某一条产物（用于放行 DELETE）。
+// isArtifactAPIPath 报告路径是否指向某一条产物（用于放行 DELETE 与 sign）。
 func isArtifactAPIPath(p string) bool {
 	_, _, ok := artifactAPIPath(p)
 	return ok
+}
+
+// isArtifactAPISign 报告路径是否是签名端点（POST 需要放行）。
+func isArtifactAPISign(p string) bool {
+	_, sub, ok := artifactAPIPath(p)
+	return ok && sub == "sign"
+}
+
+// artifactSignBody 是给产物签链接的请求体。
+type artifactSignBody struct {
+	// TTLSeconds 是有效期，缺省 7 天；上限由 SignedMaxTTL 兜住。
+	TTLSeconds int64 `json:"ttl_seconds"`
+}
+
+// handleArtifactSign 给一条产物签到期自动作废的链接：POST /v1/artifacts/{id}/sign。
+// 密钥由本进程的鉴权凭据派生，与 /a/{id}?t= 的校验同源，所以只能在 hub 上签。
+func (s *Server) handleArtifactSign(ctx context.Context, w http.ResponseWriter, r *http.Request, id int64) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "bad_request", "sign 只接受 POST")
+		return
+	}
+	var b artifactSignBody
+	if r.ContentLength > 0 && !decodeJSON(w, r, &b) {
+		return
+	}
+	if _, err := s.artifacts().ByID(ctx, id); err != nil {
+		writeArtifactLookupError(w, id, err)
+		return
+	}
+	span := 7 * 24 * time.Hour
+	if b.TTLSeconds > 0 {
+		span = time.Duration(b.TTLSeconds) * time.Second
+	}
+	if span > SignedMaxTTL {
+		writeError(w, http.StatusBadRequest, "bad_request",
+			fmt.Sprintf("ttl 最长 %s", SignedMaxTTL))
+		return
+	}
+	key := s.signedKey()
+	if len(key) == 0 {
+		// --no-auth 下没有可派生的凭据，签出来的链接无法校验。
+		writeError(w, http.StatusBadRequest, "bad_request", "服务未启用鉴权，无法签发链接")
+		return
+	}
+	tok, exp, err := SignURL(key, SignedScopeArtifact, id, span, s.now())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	writeJSON(w, struct {
+		ID        int64  `json:"id"`
+		URL       string `json:"url"`
+		ExpiresAt string `json:"expires_at"`
+	}{id, "/a/" + strconv.FormatInt(id, 10) + "?t=" + tok, exp.UTC().Format(time.RFC3339)})
 }
 
 // handleArtifactAPIRoute 把 /v1/artifacts/{id}[/content] 的三种组合分开。
@@ -181,6 +236,8 @@ func (s *Server) handleArtifactAPIRoute(ctx context.Context, w http.ResponseWrit
 	switch {
 	case r.Method == http.MethodDelete && sub == "":
 		s.handleArtifactDelete(ctx, w, r, id)
+	case r.Method == http.MethodPost && sub == "sign":
+		s.handleArtifactSign(ctx, w, r, id)
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		if sub == "content" {
 			s.handleArtifactContent(ctx, w, r, id)

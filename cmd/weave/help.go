@@ -42,6 +42,7 @@ var cmdUsages = []cmdUsage{
 	{group: "wiki", name: "wiki rebuild", use: "weave wiki rebuild", desc: "从 wiki 目录重建索引表"},
 	{group: "wiki", name: "wiki lint", use: "weave wiki lint [--fix]", desc: "列出无来源页 / 证据漂移页 / 断链页 / 孤儿页，--fix 把无来源与漂移的 published 降为 draft"},
 	{group: "wiki", name: "wiki confirm", use: "weave wiki confirm <path>", desc: "记下「人已核对过这一页的结论」；引用的内容漂了会拒绝确认"},
+	{group: "wiki", name: "wiki delete", use: "weave wiki delete <path> [--yes] [--json] [--hub url]", desc: "删掉一页；不改 --yes 只报告将要删的内容"},
 	{group: "wiki", name: "wiki publish", use: "weave wiki publish <path> | --all [--prefix topics/]", desc: "把 draft 改回 published，只改状态不动正文；--all 批量并逐条打印"},
 	{group: "wiki", name: "wiki comments", use: "weave wiki comments <path> [--json] [--all]", desc: "列出某页的段落批注，默认只看未解决"},
 	{group: "wiki", name: "wiki comment add", use: `weave wiki comment add <path> --quote "段落开头" --body "…"`, desc: "给一个段落留批注，--quote 前缀有歧义时改用 --anchor"},
@@ -66,6 +67,7 @@ var cmdUsages = []cmdUsage{
 	{group: "消息", name: "send", use: `weave send "<body>" [--action] [--page <path>] [--session <id>] [--no-webhook] [--json] [--data dir]`, desc: "从 agent 侧给人发一条消息，--action 表示需要人拍板；设 `WEAVE_WEBHOOK` 时同时 POST 一份 JSON"},
 	{group: "消息", name: "msg ls", use: "weave msg ls [--kind note|action] [--unread] [--limit 50] [--json] [--data dir]", desc: "列出收到的消息"},
 	{group: "消息", name: "msg read", use: "weave msg read <id> [--data dir]", desc: "把某条消息标记为已读"},
+	{group: "消息", name: "msg reply", use: `weave msg reply <id> --body "…" [--json] [--data dir]`, desc: "回复一条消息，同时标记已读"},
 
 	{group: "skill", name: "skill install", use: "weave skill install [--all] [--dir <path>] [--dry-run]", desc: "把内置的 SKILL.md 装到各 harness 的技能目录"},
 }

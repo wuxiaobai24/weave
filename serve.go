@@ -103,7 +103,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	// wiki / review / gate / message 的写入口。其余一概不收。
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		allowed := (r.Method == http.MethodDelete && isArtifactAPIPath(r.URL.Path)) ||
-			isWikiAPIWrite(r.Method, r.URL.Path) || isWikiCommentAPI(r.URL.Path) ||
+			(r.Method == http.MethodPost && isArtifactAPISign(r.URL.Path)) ||
+			(r.Method == http.MethodPost && r.URL.Path == "/v1/messages") ||
+			isWikiAPIWrite(r.Method, r.URL.Path) || isWikiCommentAPIWrite(r.URL.Path) ||
 			isReviewAPIWrite(r.URL.Path) || isGateAPIWrite(r.URL.Path) ||
 			isMessageAPIWrite(r.URL.Path)
 		if !allowed {
@@ -129,6 +131,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	case "/v1/artifacts":
 		s.handleArtifactsAPI(ctx, w, r)
 	case "/v1/messages":
+		// POST 是 agent → 人发消息，与 GET 共用路径。
+		if r.Method == http.MethodPost {
+			s.handleMessageAPISend(w, r)
+			return
+		}
 		s.handleMessagesAPI(w, r)
 	default:
 		// 写端点各自成族，先按前缀分派再落到具体动作。

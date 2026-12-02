@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -27,7 +28,7 @@ func wikiPagePath(p string) (page, action string, ok bool) {
 		return "", "", false
 	}
 	// 动作是最后一段，且必须是已知的几个；否则整段都算路径的一部分。
-	for _, act := range []string{"write", "patch", "rename", "publish", "confirm", "delete", "comments"} {
+	for _, act := range []string{"write", "patch", "rename", "publish", "confirm", "delete", "comments", "links"} {
 		if suf := "/" + act; strings.HasSuffix(rest, suf) {
 			return strings.TrimSuffix(rest, suf), act, true
 		}
@@ -38,8 +39,8 @@ func wikiPagePath(p string) (page, action string, ok bool) {
 // isWikiAPIWrite 报告这次请求是否会对 wiki 产生写入，用于在 serve 里放行非 GET。
 // 路径本身不带方法，但 DELETE 打在页面路径上就是删页，所以必须结合 method 判断。
 func isWikiAPIWrite(method, p string) bool {
-	if p == "/v1/wiki/pages" {
-		// 集合上的写是按名字新建一页，与 PUT /v1/wiki/pages 同义。
+	switch p {
+	case "/v1/wiki/pages", "/v1/wiki/publish", "/v1/wiki/rebuild":
 		return true
 	}
 	_, act, ok := wikiPagePath(p)
@@ -54,9 +55,16 @@ func isWikiAPIWrite(method, p string) bool {
 		act == "confirm" || act == "delete"
 }
 
-// wikiCommentAPI 是 /v1/wiki/comments 的一次写操作。
-func isWikiCommentAPI(p string) bool {
-	return p == "/v1/wiki/comments" || p == "/v1/wiki/comments/resolve"
+// isWikiCommentAPIWrite 报告这批路径里的写操作。
+// 回复是写；resolve 也是写。加批注走 /v1/wiki/comments，单独判断。
+func isWikiCommentAPIWrite(p string) bool {
+	if p == "/v1/wiki/comments" || p == "/v1/wiki/comments/resolve" {
+		return true
+	}
+	if _, act, ok := wikiCommentAPIPath(p); ok && act == "reply" {
+		return true
+	}
+	return false
 }
 
 // handleWikiAPI 分发 /v1/wiki 下的全部读写。
@@ -67,15 +75,40 @@ func (s *Server) handleWikiAPI(ctx context.Context, w http.ResponseWriter, r *ht
 		s.wikiAPIList(ctx, w, r)
 	case p == "/v1/wiki/lint":
 		s.wikiAPILint(ctx, w, r)
+	case p == "/v1/wiki/publish":
+		s.wikiAPIPublishAll(ctx, w, r)
+	case p == "/v1/wiki/rebuild":
+		s.wikiAPIRebuild(ctx, w, r)
 	case p == "/v1/wiki/comments" && r.Method == http.MethodPost:
 		s.wikiAPICommentAdd(ctx, w, r)
 	case p == "/v1/wiki/comments/resolve" && r.Method == http.MethodPost:
 		s.wikiAPICommentResolve(ctx, w, r)
+	case strings.HasPrefix(p, "/v1/wiki/comments/"):
+		id, act, ok := wikiCommentAPIPath(p)
+		if !ok || act != "reply" {
+			writeError(w, http.StatusNotFound, "not_found", "no such endpoint: "+p)
+			return
+		}
+		s.wikiAPICommentReply(ctx, w, r, id)
 	case strings.HasPrefix(p, "/v1/wiki/pages"):
 		s.wikiAPIPage(ctx, w, r)
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint: "+p)
 	}
+}
+
+// wikiCommentAPIPath 从 /v1/wiki/comments/{id}/{action} 里取出 id 与动作。
+func wikiCommentAPIPath(p string) (int64, string, bool) {
+	rest, ok := strings.CutPrefix(p, "/v1/wiki/comments/")
+	if !ok || rest == "" {
+		return 0, "", false
+	}
+	head, act, _ := strings.Cut(rest, "/")
+	n, err := strconv.ParseInt(head, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, "", false
+	}
+	return n, act, true
 }
 
 // wikiAPIList 输出 /v1/wiki?prefix=topics/：页面清单。
@@ -147,6 +180,8 @@ func (s *Server) wikiAPIPage(ctx context.Context, w http.ResponseWriter, r *http
 		s.wikiAPIPageDelete(ctx, w, r, page)
 	case "comments":
 		s.wikiAPIPageComments(ctx, w, r, page)
+	case "links":
+		s.wikiAPIPageLinks(ctx, w, r, page)
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "unknown action "+action)
 	}
@@ -372,6 +407,112 @@ func (s *Server) wikiAPIPageDelete(ctx context.Context, w http.ResponseWriter, r
 		Deleted bool   `json:"deleted"`
 		Path    string `json:"path"`
 	}{true, page})
+}
+
+// wikiApproveBody 是批量发布的请求体。
+type wikiApproveBody struct {
+	Prefix string `json:"prefix"`
+}
+
+// wikiAPIPublishAll 批量把 draft 改回 published：POST /v1/wiki/publish。
+// prefix 收窄范围，与 CLI 的 --all --prefix 同义。
+func (s *Server) wikiAPIPublishAll(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "bad_request", "publish 只接受 POST")
+		return
+	}
+	var b wikiApproveBody
+	if r.ContentLength > 0 && !decodeJSON(w, r, &b) {
+		return
+	}
+	list, err := s.wiki().PublishPrefix(b.Prefix)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if list == nil {
+		list = []PublishResult{}
+	}
+	writeJSON(w, struct {
+		Total     int             `json:"total"`
+		Published []PublishResult `json:"published"`
+	}{len(list), list})
+}
+
+// wikiAPIRebuild 从磁盘重建派生索引：POST /v1/wiki/rebuild。
+// 这是运维动作，危险点在它按磁盘内容重算状态，所以显式要一次 POST。
+func (s *Server) wikiAPIRebuild(ctx context.Context, w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "bad_request", "rebuild 只接受 POST")
+		return
+	}
+	n, err := s.wiki().Rebuild()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		return
+	}
+	writeJSON(w, struct {
+		Rebuilt int `json:"rebuilt"`
+	}{n})
+}
+
+// wikiAPIPageLinks 输出一页的出链与反链：GET /v1/wiki/pages/{path}/links。
+func (s *Server) wikiAPIPageLinks(ctx context.Context, w http.ResponseWriter, r *http.Request, page string) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "bad_request", "links 只接受 GET")
+		return
+	}
+	pg, err := s.wiki().Read(page)
+	if err != nil {
+		writeWikiPageError(w, page, err)
+		return
+	}
+	links, back := pg.Links, pg.Back
+	if links == nil {
+		links = []WikiLink{}
+	}
+	if back == nil {
+		back = []WikiLink{}
+	}
+	writeJSON(w, struct {
+		Path      string     `json:"path"`
+		Links     []WikiLink `json:"links"`
+		Backlinks []WikiLink `json:"backlinks"`
+	}{pg.Path, links, back})
+}
+
+// wikiCommentReplyBody 是回复批注的请求体。parent 是被回复的批注 id。
+type wikiCommentReplyBody struct {
+	Parent int64  `json:"parent"`
+	Body   string `json:"body"`
+}
+
+// wikiAPICommentReply 回复一条批注：POST /v1/wiki/comments/{id}/reply。
+// 回复就是一条 ParentID 指向原批注的批注，落点沿用原批注的段落。
+func (s *Server) wikiAPICommentReply(ctx context.Context, w http.ResponseWriter, r *http.Request, id int64) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "bad_request", "reply 只接受 POST")
+		return
+	}
+	var b wikiCommentReplyBody
+	if !decodeJSON(w, r, &b) {
+		return
+	}
+	st := s.wikiComments()
+	parent, err := st.ByID(id)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "not_found", err.Error())
+		return
+	}
+	c, err := s.wikiCommentsWith(r).Add(WikiComment{
+		Path: parent.Path, Anchor: parent.Anchor, Quote: parent.Quote,
+		Body: b.Body, ParentID: id,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	writeJSON(w, c)
 }
 
 // wikiCommentBody 是加批注的请求体。quote 是段落开头若干字，anchor 是精确锚点，二选一。

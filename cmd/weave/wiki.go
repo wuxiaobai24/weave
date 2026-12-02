@@ -17,7 +17,7 @@ func cmdWiki(args []string) error {
 		return nil
 	}
 	if len(args) == 0 {
-		return fmt.Errorf("用法: weave wiki <read|write|patch|rename|links|ls|rebuild|lint|publish|confirm|comment|comments> ...")
+		return fmt.Errorf("用法: weave wiki <read|write|patch|rename|delete|links|ls|rebuild|lint|publish|confirm|comment|comments> ...")
 	}
 	sub, rest := args[0], args[1:]
 	switch sub {
@@ -29,6 +29,8 @@ func cmdWiki(args []string) error {
 		return wikiPatch(rest)
 	case "rename":
 		return wikiRename(rest)
+	case "delete":
+		return wikiDelete(rest)
 	case "links":
 		return wikiLinks(rest)
 	case "ls", "list":
@@ -637,4 +639,50 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// wikiDelete 删掉一页。删除不可恢复，所以要多给一个 --yes，
+// 与 Web 上发布/删除前的确认弹窗是同一个意思。
+func wikiDelete(args []string) error {
+	fs := newFlags("wiki delete")
+	yes := fs.Bool("yes", false, "确认删除；不给则只打印将要删的内容")
+	asJSON := fs.Bool("json", false, "输出 JSON")
+	hub := fs.String("hub", "", "删远程 hub 上的页；给了就不开本机库")
+	data := fs.String("data", "", "数据目录")
+	dbPath := fs.String("db", "", "库文件路径")
+	if err := fs.Parse(permute(fs, args)); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return fmt.Errorf("用法: weave wiki delete <path> [--yes] [--json] [--hub <url>]")
+	}
+	if c := newHubClient(*hub, "", *data); c != nil {
+		if !*yes {
+			return fmt.Errorf("删除不可恢复；确认后加 --yes")
+		}
+		return wikiDeleteRemote(c, fs.Arg(0), *asJSON)
+	}
+	w, closer, err := openWiki(dataFlag(*data), *dbPath)
+	if err != nil {
+		return err
+	}
+	defer closer()
+	pg, err := w.Read(fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if !*yes {
+		return fmt.Errorf("%s 将被删除（正文 %d 字节）。确认后加 --yes", pg.Path, len(pg.Body))
+	}
+	if err := w.Delete(pg.Path); err != nil {
+		return err
+	}
+	if *asJSON {
+		return encodeJSON(struct {
+			Deleted bool   `json:"deleted"`
+			Path    string `json:"path"`
+		}{true, pg.Path})
+	}
+	fmt.Printf("deleted %s\n", pg.Path)
+	return nil
 }

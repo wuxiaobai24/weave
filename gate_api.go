@@ -131,9 +131,52 @@ func (s *Server) gateAPIRoute(ctx context.Context, w http.ResponseWriter, r *htt
 		s.gateAPIDecide(ctx, w, r, id)
 	case "comment":
 		s.gateAPIComment(ctx, w, r, id)
+	case "wait":
+		s.gateAPIWait(ctx, w, r, id)
 	default:
 		writeError(w, http.StatusNotFound, "not_found", "unknown action "+action)
 	}
+}
+
+// gateWait 是 agent 侧阻塞等人的那个动作，语义与 CLI 的 `gate wait` 一致：
+// 还在 pending 就 202（附 Retry-After），已决就 200 带上决定、附言与逐段批注。
+//
+// 这里刻意做成「查一次」而不是「挂起等」：HTTP 连接不该被一个可能几十分钟的
+// 人工决定占着，长连接还会被中间代理掐断。客户端按 Retry-After 轮询即可。
+func (s *Server) gateAPIWait(ctx context.Context, w http.ResponseWriter, r *http.Request, id int64) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeError(w, http.StatusMethodNotAllowed, "bad_request", "wait 只接受 GET")
+		return
+	}
+	st := s.gates()
+	g, err := st.Show(id)
+	if err != nil {
+		writeGateError(w, id, err)
+		return
+	}
+	// 顺手把过期的 pending 翻成 expired，否则一条没人管的闸门会永远等下去。
+	if g.Status == GatePending && GateExpiredAt(g.CreatedAt, g.TTLSeconds, s.now()) {
+		if _, err := st.Expire(s.now()); err == nil {
+			g, err = st.Show(id)
+			if err != nil {
+				writeGateError(w, id, err)
+				return
+			}
+		}
+	}
+	if g.Status == GatePending {
+		w.Header().Set("Retry-After", "5")
+		w.WriteHeader(http.StatusAccepted)
+		writeJSON(w, struct {
+			Decision string `json:"decision"`
+			Gate     Gate   `json:"gate"`
+		}{string(GatePending), g})
+		return
+	}
+	writeJSON(w, struct {
+		Decision string `json:"decision"`
+		Gate     Gate   `json:"gate"`
+	}{g.Status, g})
 }
 
 // gateDecideBody 是做决定的请求体。status 取 approved|annotated|dismissed。

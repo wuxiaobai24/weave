@@ -225,3 +225,19 @@ func wikiRenameRemote(c *hubClient, oldP, newP string, noRedirect, asJSON bool) 
 	}
 	return nil
 }
+
+// wikiDeleteRemote 是 `weave wiki delete --hub` 的实现。
+func wikiDeleteRemote(c *hubClient, p string, asJSON bool) error {
+	var res struct {
+		Deleted bool   `json:"deleted"`
+		Path    string `json:"path"`
+	}
+	if err := c.deleteJSON(wikiRemotePath(p), &res); err != nil {
+		return err
+	}
+	if asJSON {
+		return encodeJSON(res)
+	}
+	fmt.Printf("deleted %s\n", res.Path)
+	return nil
+}
