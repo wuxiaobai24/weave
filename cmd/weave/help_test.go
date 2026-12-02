@@ -51,7 +51,11 @@ func TestGroupHelpResolves(t *testing.T) {
 	}
 }
 
-// TestSkillEmbedded 校验 SKILL.md 被嵌进二进制，且 frontmatter 合规、正文不超过 60 行。
+// skillMaxLines 是 SKILL.md 正文的行数上限：它要装下全部子命令的用法，
+// 但又得短到 agent 一次读完。超过这个数就说明该拆节或删例子了。
+const skillMaxLines = 120
+
+// TestSkillEmbedded 校验 SKILL.md 被嵌进二进制，且 frontmatter 合规、正文不超过 skillMaxLines 行。
 func TestSkillEmbedded(t *testing.T) {
 	body := weave.SkillMD
 	if !strings.HasPrefix(body, "---\nname: weave\n") {
@@ -61,19 +65,20 @@ func TestSkillEmbedded(t *testing.T) {
 		t.Fatal("frontmatter 缺 description")
 	}
 	lines := strings.Count(strings.TrimSuffix(body, "\n"), "\n") + 1
-	if lines > 60 {
-		t.Fatalf("SKILL.md 正文 %d 行，超过 60 行上限", lines)
+	if lines > skillMaxLines {
+		t.Fatalf("SKILL.md 正文 %d 行，超过 %d 行上限", lines, skillMaxLines)
 	}
-	for _, want := range []string{"--sources", "weave show", "weave send", "weave review", "weave wiki", "weave search", "weave gate"} {
+	for _, want := range []string{"--sources", "weave show", "weave send", "weave review", "weave wiki", "weave search",
+		"weave gate", "artifact sign", "weave wiki confirm"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("SKILL.md 缺少 %q", want)
 		}
 	}
 	// 命令列表必须与 --help 一致：SKILL.md 里出现的 weave <子命令> 都得在 cmdUsages 里。
 	for _, name := range []string{"index", "search", "show", "stats", "wiki read", "wiki write",
-		"wiki patch", "wiki links", "wiki ls", "review open", "review show", "review comment add",
+		"wiki patch", "wiki links", "wiki ls", "wiki confirm", "review open", "review show", "review comment add",
 		"review submit", "review reply", "review done", "send", "msg ls", "msg read",
-		"gate open", "gate wait"} {
+		"gate open", "gate wait", "gate decide", "artifact put", "artifact sign"} {
 		if _, ok := lookupUsage(name); !ok {
 			t.Fatalf("SKILL.md 用到的 %q 不在 --help 里", name)
 		}
